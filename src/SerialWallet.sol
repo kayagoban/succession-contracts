@@ -28,22 +28,22 @@ contract SerialWallet {
     /// @notice Emitted on every succession — the wallet's own announcement 
     /// of a signer change, regardless of which transaction carried it.
     event SignerIsChanged();
-    event TransactionFailed(address to);
+    event TransactionIsSuccess(bool success);
 
     error UnderFundedWallet();
     error WrongNextSignerHDPath();
     error NotAllowedSigner();
 
     /// @notice Gas withheld from the callee so the epilogue (the
-    ///         TransactionFailed event) cannot be starved. The callee
+    ///         TransactionIsSuccess event) cannot be starved. The callee
     ///         receives everything the frame holds minus this reserve;
     ///         EIP-150's 63/64 cap can only enlarge the reserve, never
     ///         shrink it below this value.
-    ///         Sized at 4x the event's known cost (LOG3 = 375 base +
-    ///         2x375 topics + 8x32 data bytes = 1,251 gas): the
-    ///         multiplier is headroom against a future hard fork
-    ///         repricing LOG ops, not padding.
-    uint256 constant EPILOGUE_RESERVE = 5_000;
+    ///         Sized at 1.5x the event's known cost (LOG2 = 375 base +
+    ///         375 for one topic + 8x32 data bytes = 1,006 gas; 1.5x =
+    ///         1,509, rounded to 1,510): the multiplier is headroom
+    ///         against a future hard fork repricing LOG ops, not padding.
+    uint256 constant EPILOGUE_RESERVE = 1_510;
 
     constructor(
         address initialSigner,   // first signer (path-0 key)
@@ -85,7 +85,7 @@ contract SerialWallet {
         // the mission: the rotation stands regardless of how the call
         // fares. The stipend is delivered BEFORE the cargo — the
         // successor is funded no matter what the callee does — so the
-        // only epilogue left after the call is the TransactionFailed
+        // only epilogue left after the call is the TransactionIsSuccess
         // event, and the reserve exists to guarantee that announcement.
         // A bare to.call{value}(data) forwards ALL remaining gas, and
         // the 63/64 rule leaves our continuation only 1/64 of the
@@ -99,10 +99,10 @@ contract SerialWallet {
         //
         // SIZING — minimum with repricing headroom, ruled by the
         // holder: maximize the gas the cargo can draw. The event's cost
-        // is fixed and knowable: LOG3 = 375 base + 2×375 topics +
-        // 8×32 data bytes = 1,251 gas, plus <200 memory-expansion
-        // noise. EPILOGUE_RESERVE is 4x that (~5k): the multiplier is
-        // headroom against a future hard fork repricing LOG ops, not
+        // is fixed and knowable: LOG2 = 375 base + 375 for one topic +
+        // 8×32 data bytes = 1,006 gas, plus <200 memory-expansion
+        // noise. EPILOGUE_RESERVE is 1.5x that (1,510): the multiplier
+        // is headroom against a future hard fork repricing LOG ops, not
         // padding — a minimum-satisfying-but-unpriced reserve would
         // die the day logging is repriced. Named as a constant so the
         // ERC can cite the number and independent implementations can
@@ -126,11 +126,7 @@ contract SerialWallet {
             ok := call(budget, to, value, add(payload, 32), mload(payload), 0, 0)
         }
 
-        // The cargo's fate is announced, not enforced: a failed call is
-        // a TransactionFailed event, the value stays in the wallet (the
-        // callee got nothing), and the succession stands.
-        if (!ok) emit TransactionFailed(to);
-
+        emit TransactionIsSuccess(ok);
     }
 
     function setStipend(uint256 newStipend) external {

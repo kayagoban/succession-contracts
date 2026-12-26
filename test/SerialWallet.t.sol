@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {SerialWallet} from "../src/SerialWallet.sol";
+import {Recipient} from "./Recipient.sol";
 
 contract RejectingTarget {
     receive() external payable {
@@ -149,15 +150,31 @@ contract SerialWalletTest is Test {
         wallet.transact(VICTIM, 0, "", secondSigner);
     }
 
+    // INTENT: prove a successful cargo is announced by the same event with
+    // the success flag set: a working call to a live recipient emits
+    // TransactionIsSuccess(true) — the positive record of delivery.
+    function test_successfulInnerCall_announcesSuccess() public {
+        vm.deal(address(wallet), 0.1 ether);
+        Recipient target = new Recipient();
+
+        vm.expectEmit(true, true, true, true, address(wallet));
+        emit SerialWallet.TransactionIsSuccess(true);
+        vm.prank(firstSigner);
+        wallet.transact(address(target), 0.01 ether, abi.encodeCall(Recipient.ping, ()), secondSigner);
+
+        assertEq(wallet.signer(), secondSigner, "rotation stands on success too");
+        assertEq(target.count(), 1, "cargo delivered");
+    }
+
     // INTENT: prove rotation-priority — a failed inner call does NOT
     // unwind the succession: the seat moves, the index advances, and the
-    // failure is announced by TransactionFailed instead of a revert.
+    // failure is announced by TransactionIsSuccess(false) instead of a revert.
     function test_failedInnerCall_rotatesAndAnnounces() public {
         vm.deal(address(wallet), 0.1 ether);
         RejectingTarget target = new RejectingTarget();
 
         vm.expectEmit(true, true, true, true, address(wallet));
-        emit SerialWallet.TransactionFailed(address(target));
+        emit SerialWallet.TransactionIsSuccess(false);
         vm.prank(firstSigner);
         wallet.transact(address(target), 0.01 ether, "", secondSigner);
 
@@ -169,13 +186,13 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the wallet cannot be starved of its epilogue — a callee
     // that burns every unit of gas forwarded to it still leaves the
-    // TransactionFailed event and a standing rotation behind.
+    // TransactionIsSuccess event and a standing rotation behind.
     function test_oogLoopingCallee_eventSurvives() public {
         GasBurner burner = new GasBurner();
         vm.deal(address(wallet), 0.1 ether);
 
         vm.expectEmit(true, true, true, true, address(wallet));
-        emit SerialWallet.TransactionFailed(address(burner));
+        emit SerialWallet.TransactionIsSuccess(false);
         vm.prank(firstSigner);
         wallet.transact(address(burner), 0.01 ether, "", secondSigner);
 

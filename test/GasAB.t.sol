@@ -88,7 +88,7 @@ contract GasABTest is Test {
         assertEq(a.hdPathIndex(), b.hdPathIndex(), "neither advanced on refusal");
 
         // failing external call: both SUCCEED at the outer level
-        // (rotation-first), both announce TransactionFailed, both land
+        // (rotation-first), both announce TransactionIsSuccess(false), both land
         // on the same seat.
         Recipient bomb = new Recipient();
         vm.deal(address(a), 0.01 ether);

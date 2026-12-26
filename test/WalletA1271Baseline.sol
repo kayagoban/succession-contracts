@@ -2,7 +2,7 @@
 // deliberately separate from src/: if the wallet's succession behavior
 // ever drifts from its own baseline, the differential test names it.
 // Semantics mirror SerialWallet.sol exactly — rotation-first, stipend
-// before cargo, TransactionFailed event, EPILOGUE_RESERVE.
+// before cargo, TransactionIsSuccess event, EPILOGUE_RESERVE.
 pragma solidity ^0.8.24;
 import {ECDSA} from "../lib/openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 contract WalletA {
@@ -12,9 +12,9 @@ contract WalletA {
     error UnderFundedWallet();
     error WrongNextSignerHDPath();
     error NotAllowedSigner();
-    uint256 constant EPILOGUE_RESERVE = 5_000;
+    uint256 constant EPILOGUE_RESERVE = 1_510;
     event SignerIsChanged();
-    event TransactionFailed(address to);
+    event TransactionIsSuccess(bool success);
     constructor(address initialSigner, uint256 stipend_) payable {
         if (msg.value < stipend_) revert UnderFundedWallet();
         signer = initialSigner;
@@ -54,7 +54,7 @@ contract WalletA {
             if gt(g, EPILOGUE_RESERVE) { budget := sub(g, EPILOGUE_RESERVE) }
             ok := call(budget, to, value, add(payload, 32), mload(payload), 0, 0)
         }
-        if (!ok) emit TransactionFailed(to);
+        emit TransactionIsSuccess(ok);
     }
     function setStipend(uint256 newStipend) external {
         if (msg.sender != signer) revert NotAllowedSigner();

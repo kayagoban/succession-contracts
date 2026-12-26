@@ -292,14 +292,14 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove rotation-priority through the composed wallet: a
     // rejecting destination does NOT unwind the succession — the seat
-    // moves, the index advances, and the failure is announced by
-    // TransactionFailed instead of a revert.
+    // moves, the index advances, and the outcome is announced by
+    // TransactionIsSuccess(false) instead of a revert.
     function test_failedInnerCall_rotatesAndAnnounces() public {
         Recipient bomb = new Recipient();
         uint256 indexBefore = wallet.hdPathIndex();
 
         vm.expectEmit(true, true, true, true, address(wallet));
-        emit SerialWallet.TransactionFailed(address(bomb));
+        emit SerialWallet.TransactionIsSuccess(false);
         vm.prank(firstSigner);
         wallet.transact(address(bomb), 0, abi.encodeWithSelector(Recipient.boom.selector), secondSigner);
 
