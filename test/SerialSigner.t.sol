@@ -400,7 +400,6 @@ contract SerialSignerTest is Test {
         // rebuild with the WRONG (packed) leaf value: proof value is the
         // only thing verification derives from serialKey — feed it the
         // 20-byte form and membership must fail.
-        SerialSigner.SerialBlob memory bad = blob;
         uint256 nodeIdx = MMR.getLeafIndex(3 + 1);
         (, , bytes32[] memory peaks, bytes32[] memory sibs) =
             oracleTree.getMerkleProof(nodeIdx);

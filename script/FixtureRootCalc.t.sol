@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test, console2} from "forge-std/Test.sol";
-import {RootCalcFixture} from "./helpers/RootCalcFixture.sol";
+import {RootCalcFixture} from "./RootCalcFixture.sol";
 
 /// One-shot fixture calculator: prints the schedule root for the mined
 /// integration fixture (8 addresses, blessed message lane). Run with

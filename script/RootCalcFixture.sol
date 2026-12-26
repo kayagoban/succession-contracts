@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test, console2} from "forge-std/Test.sol";
-import {SerialRootBuilder} from "../../src/SerialRootBuilder.sol";
+import {SerialRootBuilder} from "../src/SerialRootBuilder.sol";
 
 /// Fixture calculator for the integration-test schedule: the contract's
 /// own computeRoot folds the mined fixture addresses (blessed message
