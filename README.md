@@ -13,6 +13,13 @@ ever broken, every address with history is exposed. These contracts do not
 try to protect the exposed key. Each key is used once: it signs one spend,
 names its successor, and is never trusted again.
 
+Message signatures have the same exposure, in a different place: a key that
+signs a login, permit, or attestation today is still the key that signed it
+tomorrow, and signatures are public. The same answer applies — keys that
+expire by construction. The wallet rotates its spend key on every use; the
+message keys expire on a fixed schedule of block-height windows, committed
+to by one inscribed Merkle root.
+
 ## The contracts
 
 **`src/SerialSigner.sol`** *(abstract)* — the message-key protocol: message
