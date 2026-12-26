@@ -79,6 +79,18 @@ forge build
 forge test             # the full suite
 ```
 
+Bring-up: deploy the registry once with
+
+```sh
+forge script script/DeployRegistry.s.sol --rpc-url $RPC_URL --broadcast
+```
+
+It prints the `REGISTRY_ADDRESS` — the front door of the system. Couriers
+then call `createWallet()` on it to birth wallets, each courier funding a
+specific first signer and a specific mined schedule. The script deploys
+the registry only: it creates no wallets, mints no keys, and touches no
+schedule.
+
 ## The tests
 
 Five test files, 86 tests. The explanations live in the tests themselves:
@@ -131,6 +143,8 @@ each of these properties would have caught them automatically.
 
 ### Utility scripts (not part of the suite)
 
+- `script/DeployRegistry.s.sol` — the bring-up deployer: deploys the
+  registry, prints its address. Documented under Build and test above.
 - `script/FixtureRootCalc.t.sol` + `script/RootCalcFixture.sol` — prints
   the schedule root for the integration fixture. Run with
   `forge test --match-path script/FixtureRootCalc.t.sol -vv` (Foundry
