@@ -19,7 +19,7 @@ import "./SerialSigner.sol";
 
 contract SuccessionWallet is SerialWallet, SerialSigner {
 
-    address immutable registry;    // msg.sender at birth
+    address immutable registry;    // msg.sender at deployment
     address immutable registryKey; // the first signer
 
     constructor(
@@ -35,7 +35,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
                                // its height (blocks)
     ) payable SerialWallet(firstSigner, stipend_)
         SerialSigner(
-            uint64(block.number), // birthHeight: deployment IS window 0's
+            uint64(block.number), // deployHeight: deployment IS window 0's
                                   // opening (settled ruling)
             validityWindow_,
             scheduleRoot_,
@@ -50,7 +50,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
     /// @notice scrape all ether from the wallet, then delete the
     /// registry line — exit and unregister in one atomic stroke.
     /// Overrides the sovereign base exit by widening it with the
-    /// registry bookkeeping the wallet is born with.
+    /// registry bookkeeping the wallet is deployed with.
     function scrape(
         address to
     ) external override {

@@ -15,12 +15,12 @@ pragma solidity ^0.8.24;
   authority — it has no concept of who inscribes, folds, or wields
   anything. It cannot be deployed alone; an inheriting contract is
   responsible for contributing the authority (in this family: the succession signer)
-  and the birth wiring.
+  and the deployment wiring.
 
-  The schedule: at birth one MMR root is inscribed, committing to
+  The schedule: at deployment one MMR root is inscribed, committing to
   the merkle-leaf hash of every message key the wallet will ever have.
   Leaf i is the key for schedule window i, where window index i =
-  (height - birthHeight) / validityWindow — each key's signature stays
+  (height - deployHeight) / validityWindow — each key's signature stays
   valid for validityWindow blocks, then dies.
   Windows, not instants: the dapp owns the whole clock (it names
   the height, judges it, bears the window). validityWindow keeps the window wide
@@ -31,7 +31,7 @@ pragma solidity ^0.8.24;
 
   Verification is view-only and writes nothing, ever:
 
-    index   = (block.number - birthHeight) / validityWindow   (the window asked for)
+    index   = (block.number - deployHeight) / validityWindow   (the window asked for)
     node    = MMR.hashLeaf(nodeIndexOfWindow, keccak(serialKey))
     valid   = MMR.inclusionProof(node, root...) over the inscribed root
 
@@ -60,7 +60,7 @@ abstract contract SerialSigner {
     // ------------------------------------------------------------------
 
     /// @notice Chain height the schedule is anchored to: window 0 starts here.
-    uint64 public immutable birthHeight;
+    uint64 public immutable deployHeight;
     /// @notice Signature validity span: how many blocks one schedule
     ///         key's signature remains usable, counted from its window's
     ///         opening height. A longer window relaxes dapp timing pressure.
@@ -96,7 +96,7 @@ abstract contract SerialSigner {
     function setMaxHeightAhead(uint64 newMax) external virtual;
 
     constructor(
-        uint64 birthHeight_, // chain height the schedule is anchored to
+        uint64 deployHeight_, // chain height the schedule is anchored to
         uint64 validityWindow_, // blocks a signature stays valid — the
                                // window in wall-clock time should
                                // exceed sign-to-verify latency; ≈50s is
@@ -109,7 +109,7 @@ abstract contract SerialSigner {
                                // deployment; changeable by the owner.
     ) {
         if (validityWindow_ == 0) revert ZeroValidityWindow();
-        birthHeight = birthHeight_;
+        deployHeight = deployHeight_;
         validityWindow = validityWindow_;
         serialRoot = serialRoot_;
         maxHeightAhead = maxHeightAhead_;
@@ -125,12 +125,12 @@ abstract contract SerialSigner {
     ///      is exactly the window semantics (window i owns
     ///      [start, start+validityWindow)).
     function windowOf(uint64 height) public view returns (uint64) {
-        return (height - birthHeight) / validityWindow;
+        return (height - deployHeight) / validityWindow;
     }
 
     /// @notice First block height of window i (the window's open).
     function windowStart(uint64 window) public view returns (uint64) {
-        return birthHeight + window * validityWindow;
+        return deployHeight + window * validityWindow;
     }
 
     // ------------------------------------------------------------------

@@ -9,13 +9,13 @@ import {SuccessionRegistry} from "../src/SuccessionRegistry.sol";
 /// Deploys one SuccessionRegistry and prints its address. That is the
 /// whole job: the registry is the system's front door — the contract a
 /// wallet funder calls createWallet() on, and the SerialRootBuilder that can
-/// compute and verify schedule roots on-chain from birth. With the
-/// registry in place the system is ready for use: wallets are then born
+/// compute and verify schedule roots on-chain from deployment. With the
+/// registry in place the system is ready for use: wallets are then deployed
 /// through createWallet(), each funded by its wallet funder and carrying its
 /// mined schedule.
 ///
 /// What this script deliberately does NOT do:
-///   - no wallet creation. Birth belongs to a wallet funder acting for a
+///   - no wallet creation. Deployment belongs to a wallet funder acting for a
 ///     specific first signer, funding a specific mined schedule. The
 ///     registry deployer is not that wallet funder and mints no keys.
 ///   - no schedule work. The root is computed (computeRoot, free via

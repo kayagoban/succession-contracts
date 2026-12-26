@@ -5,7 +5,7 @@ pragma solidity ^0.8.24;
   ============================================================================
   SERIAL WALLET
 
-  The die-on-use core: a contract wallet whose keys are born and
+  The die-on-use core: a contract wallet whose keys are deployed and
   retired by their own transactions. Every transact() moves the
   signer to a fresh, device-derived successor. Nothing here knows
   about registries — inherit SerialWallet alone for a sovereign

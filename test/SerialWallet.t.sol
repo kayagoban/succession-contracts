@@ -51,14 +51,14 @@ contract SerialWalletTest is Test {
     }
 
     // ---------------------------------------------------------------
-    // Birth
+    // Deployment
     // ---------------------------------------------------------------
 
-    // INTENT: prove birth pays the first signer exactly the stipend and
+    // INTENT: prove deployment pays the first signer exactly the stipend and
     // parks nothing extra in the wallet.
     function test_initialSigner_fundedAtBirth() public view {
         assertEq(firstSigner.balance, STIPEND, "initial signer holds the stipend");
-        assertEq(address(wallet).balance, 0, "no surplus at birth");
+        assertEq(address(wallet).balance, 0, "no surplus at deployment");
         assertEq(wallet.signer(), firstSigner);
         assertEq(wallet.hdPathIndex(), 0);
     }
@@ -269,7 +269,7 @@ contract SerialWalletTest is Test {
         assertEq(address(wallet).balance, 0.05 ether, "trespass left funds alone");
     }
 
-    // INTENT: prove the exit door follows the signer seat, not the birth
+    // INTENT: prove the exit door follows the signer seat, not the deployment
     // address — a successor can scrape at any rotation index.
     function test_scrape_afterRotation_byNewSigner() public {
         // The door belongs to whoever holds the signer seat, at any index.

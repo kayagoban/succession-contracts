@@ -6,7 +6,7 @@
 //
 // History (why this file exists): it began as an A/B gas isolation of
 // ERC-1271 support, measured on an anvil fork of Sepolia. The verdict was
-// that 1271 adds ~0 per-tx (22-gas difference; +198,721 once at birth),
+// that 1271 adds ~0 per-tx (22-gas difference; +198,721 once at deployment),
 // and the 300k-limit out-of-gas of the era had nothing to do with 1271 —
 // the traced failing wrap showed the inner WETH.deposit succeeding while
 // the transaction died in the succession epilogue afterwards; the wrap

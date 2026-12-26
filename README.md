@@ -23,13 +23,13 @@ to by one inscribed Merkle root.
 ## The contracts
 
 **`src/SerialSigner.sol`** *(abstract)* — the message-key protocol: message
-keys that die by block. At birth one Merkle-Mountain-Range root is inscribed,
+keys that die by block. At deployment one Merkle-Mountain-Range root is inscribed,
 committing to the leaf-hash of every message key the wallet will ever have.
 Leaf *i* is the key for schedule window *i*; each key's signature stays valid
 for `validityWindow` blocks, then dies. Verification is view-only and writes
 nothing. The height travels inside the signed digest, so a blob stolen from
 block *N* cannot be replayed at block *N+k*. Has knowledge but no authority —
-an inheriting contract contributes the spending authority and the birth wiring.
+an inheriting contract contributes the spending authority and the deployment wiring.
 
 **`src/SerialRootBuilder.sol`** *(abstract)* — the on-chain reference for
 schedule-tree folding: `computeRoot` folds addresses onto the MMR and returns
@@ -38,14 +38,14 @@ Independent off-chain implementations reproduce this function's output
 bit-for-bit — the off-chain builder's correctness is checked against it,
 never trusted apart from it. Also owns `verifyMinedArtifact`, the cheap
 on-chain spot-check of a mined artifact, and `emptyRoot`, the canonical
-birth seed.
+deployment seed.
 
 **`src/SerialWallet.sol`** *(abstract)* — the base wallet: one lineage, one
 door. Each spend rotates the signer to a fresh, device-derived successor.
-Nothing here knows how keys are born; a subclass supplies the derivation.
+Nothing here knows how keys are deployed; a subclass supplies the derivation.
 
 **`src/SuccessionWallet.sol`** — the deployable wallet, composing the
-schedule with the rotation wallet at one address, born through the registry.
+schedule with the rotation wallet at one address, deployed through the registry.
 State is one address and one counter, packed in a single storage slot.
 `transact()` is the only function that moves funds, and it is payable: the
 current signer names the destination, value, calldata, and the successor.
@@ -86,7 +86,7 @@ forge script script/DeployRegistry.s.sol --rpc-url $RPC_URL --broadcast
 ```
 
 It prints the `REGISTRY_ADDRESS` — the front door of the system. Wallet funders
-then call `createWallet()` on it to birth wallets, each wallet funder funding a
+then call `createWallet()` on it to deployment wallets, each wallet funder funding a
 specific first signer and a specific mined schedule. The script deploys
 the registry only: it creates no wallets, mints no keys, and touches no
 schedule.
@@ -109,7 +109,7 @@ they run on.
 |---|---|---|
 | `test/SerialSigner.t.sol` | 25 | the verification protocol: window math, digest binding, inclusion proofs, the leaf-window wedge, replay death, canonical root construction |
 | `test/SerialWallet.t.sol` | 19 | the base wallet's rotation mechanics: seats, stipends, all-or-nothing failure, refuel-during-transact, the registry-free exit |
-| `test/SuccessionWallet.t.sol` | 36 | the composed wallet and its registry: birth, rotation, stipend, loud failure, funding, exit and unregistration, authority guards, isolation |
+| `test/SuccessionWallet.t.sol` | 36 | the composed wallet and its registry: deployment, rotation, stipend, loud failure, funding, exit and unregistration, authority guards, isolation |
 | `test/SerialSignerFuzz.t.sol` | 4 | property-based tests over the proof algebra (below) |
 | `test/GasAB.t.sol` | 2 | differential equivalence: the production wallet against an independent baseline clone, driven through the same script (history: the file began as an ERC-1271 gas A/B; the ≈0 per-tx verdict and the 300k out-of-gas trace are recorded in its header) |
 

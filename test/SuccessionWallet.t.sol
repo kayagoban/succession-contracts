@@ -17,7 +17,7 @@ import {Recipient} from "./Recipient.sol";
 */
 
 contract SuccessionWalletTest is Test {
-    uint256 constant KEY0 = 0xA11CE; // birth funder (the deploy caller)
+    uint256 constant KEY0 = 0xA11CE; // deployment funder (the deploy caller)
     uint256 constant KEY1 = 0xB0B;   // first signer
     uint256 constant KEY2 = 0xC0C;   // second signer
     uint256 constant KEY3 = 0xD0D;   // third signer
@@ -35,9 +35,9 @@ contract SuccessionWalletTest is Test {
 
     uint256 constant STIPEND = 0.015 ether;
 
-    // Birth-schedule stand-ins: these tests don't exercise schedule math,
+    // Deployment-schedule stand-ins: these tests don't exercise schedule math,
     // so a constant stub root suffices (the contract never validates root
-    // contents). Width must be > 0 — a born wallet carries a real schedule.
+    // contents). Width must be > 0 — a deployed wallet carries a real schedule.
     // The schedule tests below build real trees via SerialSigner.computeRoot.
     uint64 constant BIRTH_WINDOW = 8;
     uint64 constant MAX_AHEAD = 8; // initial ceiling for tests
@@ -51,7 +51,7 @@ contract SuccessionWalletTest is Test {
         thirdSigner = vm.addr(KEY3);
         trash = vm.addr(TRASH_PK);
 
-        // The birth funder funds the birth (stipend for the first signer rides this).
+        // The deployment funder funds the deployment (stipend for the first signer rides this).
         vm.deal(ADDR0, 1 ether);
         vm.prank(ADDR0);
         address payable walletAddr = payable(registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
@@ -59,7 +59,7 @@ contract SuccessionWalletTest is Test {
     }
 
     // ---------------------------------------------------------------
-    // Birth
+    // Deployment
     // ---------------------------------------------------------------
 
     // INTENT: prove the ceiling constructor parameter lands in readable
@@ -89,7 +89,7 @@ contract SuccessionWalletTest is Test {
     }
 
     // INTENT: prove the base wallet deploys standalone, registry-free,
-    // and funds its first signer exactly like a registry-born one.
+    // and funds its first signer exactly like a registry-deployed one.
     function test_bareWallet_deployableByAnyone() public {
         // The base is registry-free by design: anyone can deploy one,
         // and it pays its initial signer the stipend as usual. Fresh
@@ -98,23 +98,23 @@ contract SuccessionWalletTest is Test {
         SerialWallet bare = new SerialWallet{value: STIPEND}(loner, STIPEND);
         assertEq(bare.signer(), loner);
         assertEq(bare.hdPathIndex(), 0);
-        assertEq(loner.balance, STIPEND, "initial signer funded at birth");
+        assertEq(loner.balance, STIPEND, "initial signer funded at deployment");
         assertEq(address(bare).balance, 0, "no surplus rides along");
     }
 
-    // INTENT: prove the registry records creator -> wallet at birth.
+    // INTENT: prove the registry records creator -> wallet at deployment.
     function test_createWallet_recordsRegistryEntry() public view {
         assertEq(registry.walletOf(firstSigner), address(wallet));
     }
 
-    // INTENT: prove the birth funding splits correctly: the first signer
+    // INTENT: prove the deployment funding splits correctly: the first signer
     // receives exactly the stipend, the surplus stays in the treasury.
     function test_birth_fundsFirstSigner() public {
         assertEq(firstSigner.balance, STIPEND, "first signer holds exactly their stipend");
         assertEq(address(wallet).balance, 0.015 ether, "surplus stays in the treasury");
     }
 
-    // INTENT: prove the registry refuses birth when the funding cannot
+    // INTENT: prove the registry refuses deployment when the funding cannot
     // cover the first stipend — no wallet may start unable to pay.
     function test_revertIf_birth_underfunded() public {
         vm.prank(ADDR0);
@@ -330,7 +330,7 @@ contract SuccessionWalletTest is Test {
         vm.prank(trash);
         (bool ok, ) = address(wallet).call{value: 0.01 ether}("");
         assertTrue(ok, "plain transfer accepted via receive()");
-        assertEq(address(wallet).balance, 0.025 ether, "birth treasury plus the new funds");
+        assertEq(address(wallet).balance, 0.025 ether, "deployment treasury plus the new funds");
     }
 
     // INTENT: prove transact() is payable — a sweep can ride the
@@ -378,7 +378,7 @@ contract SuccessionWalletTest is Test {
     }
 
     // INTENT: prove unregistration works after rotations — the registry
-    // line is keyed to the birth address, the door to the current seat.
+    // line is keyed to the deployment address, the door to the current seat.
     function test_scrape_afterRotations_byCurrentSigner() public {
         // The first signer rotates; the second scrapes. The exit door belongs to
         // whoever holds the signer seat, at any index.

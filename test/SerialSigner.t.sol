@@ -67,7 +67,7 @@ contract SerialSignerTest is Test {
     uint256 constant N_KEYS = 16;
     uint64 constant WINDOW = 8;
     uint64 constant MAX_AHEAD = 4; // initial ceiling for tests
-    uint64 constant BIRTH = 1000;
+    uint64 constant DEPLOY = 1000;
 
     address[] keys;
 
@@ -88,14 +88,14 @@ contract SerialSignerTest is Test {
             oracleTree.append(abi.encode(k));
         }
         ext = new SerialSignerSkeleton(
-            BIRTH,               // birthHeight
+            DEPLOY,               // deployHeight
             WINDOW,              // stride
             oracleTree.getRoot(), // inscribed root
             MAX_AHEAD            // initial ceiling
         );
 
         // park the chain inside window 3
-        vm.roll(BIRTH + 3 * WINDOW + 2); // any height in [windowStart(3), windowStart(4))
+        vm.roll(DEPLOY + 3 * WINDOW + 2); // any height in [windowStart(3), windowStart(4))
     }
 
     // ------------------------------------------------------------------
@@ -108,7 +108,7 @@ contract SerialSignerTest is Test {
         uint64 heightOverride
     ) internal returns (SerialSigner.SerialBlob memory) {
         uint256 sk = uint256(keccak256(abi.encode("serial-key", window)));
-        uint64 height = heightOverride == 0 ? BIRTH + window * WINDOW + 1 : heightOverride;
+        uint64 height = heightOverride == 0 ? DEPLOY + window * WINDOW + 1 : heightOverride;
 
         // sign digest offline-style: sign the digest with the key
         bytes32 digest = ext.serialDigest(height, message);
@@ -149,15 +149,15 @@ contract SerialSignerTest is Test {
     // --- window arithmetic ---
 
     function test_windowOf_basic() public view {
-        assertEq(ext.windowOf(BIRTH), 0);
-        assertEq(ext.windowOf(BIRTH + WINDOW - 1), 0);
-        assertEq(ext.windowOf(BIRTH + WINDOW), 1);
-        assertEq(ext.windowOf(BIRTH + 3 * WINDOW + 7), 3);
+        assertEq(ext.windowOf(DEPLOY), 0);
+        assertEq(ext.windowOf(DEPLOY + WINDOW - 1), 0);
+        assertEq(ext.windowOf(DEPLOY + WINDOW), 1);
+        assertEq(ext.windowOf(DEPLOY + 3 * WINDOW + 7), 3);
     }
 
     function test_windowStart_roundtrip() public view {
-        assertEq(ext.windowStart(0), BIRTH);
-        assertEq(ext.windowStart(3), BIRTH + 3 * WINDOW);
+        assertEq(ext.windowStart(0), DEPLOY);
+        assertEq(ext.windowStart(3), DEPLOY + 3 * WINDOW);
         assertEq(ext.windowOf(ext.windowStart(3)), 3);
     }
 
@@ -181,10 +181,10 @@ contract SerialSignerTest is Test {
     // --- the ceiling (maxHeightAhead) ---
 
     function test_ceiling_admits_height_within_max_ahead() public {
-        // chain parked at BIRTH + 3*WINDOW + 2; MAX_AHEAD = 4: a height
+        // chain parked at DEPLOY + 3*WINDOW + 2; MAX_AHEAD = 4: a height
         // exactly at the boundary (now + 4) must verify.
         bytes32 message = keccak256("please-sign");
-        uint64 now_ = BIRTH + 3 * WINDOW + 2;
+        uint64 now_ = DEPLOY + 3 * WINDOW + 2;
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, now_ + MAX_AHEAD);
         assertTrue(ext.isValidSerialSignature(message, blob), "boundary height verifies");
     }
@@ -193,7 +193,7 @@ contract SerialSignerTest is Test {
         // one block past the ceiling: window check passes (same window),
         // distance check must fail.
         bytes32 message = keccak256("please-sign");
-        uint64 now_ = BIRTH + 3 * WINDOW + 2;
+        uint64 now_ = DEPLOY + 3 * WINDOW + 2;
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, now_ + MAX_AHEAD + 1);
         vm.expectRevert(SerialSigner.BadBlobFormat.selector);
         ext.isValidSerialSignature(message, blob);
@@ -203,7 +203,7 @@ contract SerialSignerTest is Test {
         // a blob collected under a permissive ceiling dies the moment the
         // owner tightens it — the read-at-verification rule.
         bytes32 message = keccak256("please-sign");
-        uint64 now_ = BIRTH + 3 * WINDOW + 2;
+        uint64 now_ = DEPLOY + 3 * WINDOW + 2;
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, now_ + MAX_AHEAD);
         assertTrue(ext.isValidSerialSignature(message, blob), "pre-tighten sanity");
 
@@ -214,7 +214,7 @@ contract SerialSignerTest is Test {
 
     function test_raisedCeiling_admitsFormerlyRejectedBlob() public {
         bytes32 message = keccak256("please-sign");
-        uint64 now_ = BIRTH + 3 * WINDOW + 2;
+        uint64 now_ = DEPLOY + 3 * WINDOW + 2;
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, now_ + MAX_AHEAD + 1);
 
         ext.setMaxHeightAhead(MAX_AHEAD + 10);
@@ -225,7 +225,7 @@ contract SerialSignerTest is Test {
         // ceiling fully tightened to zero: a height ahead of now reverts
         // even though its window is current; a height AT now still verifies.
         bytes32 message = keccak256("please-sign");
-        uint64 now_ = BIRTH + 3 * WINDOW + 2;
+        uint64 now_ = DEPLOY + 3 * WINDOW + 2;
 
         SerialSigner.SerialBlob memory ahead =
             _blobFor(3, message, now_ + 1);
@@ -271,7 +271,7 @@ contract SerialSignerTest is Test {
         // Forge the hostile blob: window 1's key signs a digest at the
         // CURRENT window's height. The signature is honestly made with
         // the expired key — nothing about ecrecover will complain.
-        uint64 nowHeight = BIRTH + 3 * WINDOW + 2;
+        uint64 nowHeight = DEPLOY + 3 * WINDOW + 2;
         bytes32 hostile = keccak256("hostile: pay the attacker");
         bytes32 digest = ext.serialDigest(nowHeight, hostile);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(expiredSk, digest);
@@ -304,8 +304,8 @@ contract SerialSignerTest is Test {
     function test_stale_window_reverts() public {
         bytes32 message = keccak256("please-sign");
         // sign for window 3 but move the chain into window 5
-        SerialSigner.SerialBlob memory blob = _blobFor(3, message, BIRTH + 3 * WINDOW + 1);
-        vm.roll(BIRTH + 5 * WINDOW + 1);
+        SerialSigner.SerialBlob memory blob = _blobFor(3, message, DEPLOY + 3 * WINDOW + 1);
+        vm.roll(DEPLOY + 5 * WINDOW + 1);
         vm.expectRevert(SerialSigner.BadBlobFormat.selector);
         ext.isValidSerialSignature(message, blob);
     }
@@ -313,7 +313,7 @@ contract SerialSignerTest is Test {
     function test_future_window_reverts() public {
         bytes32 message = keccak256("please-sign");
         // sign for window 7 (ahead of current window 3)
-        SerialSigner.SerialBlob memory blob = _blobFor(7, message, BIRTH + 7 * WINDOW + 1);
+        SerialSigner.SerialBlob memory blob = _blobFor(7, message, DEPLOY + 7 * WINDOW + 1);
         vm.expectRevert(SerialSigner.BadBlobFormat.selector);
         ext.isValidSerialSignature(message, blob);
     }
@@ -333,7 +333,7 @@ contract SerialSignerTest is Test {
         bytes32 message = keccak256("please-sign");
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, 0);
         assertTrue(ext.isValidSerialSignature(message, blob), "pre-replay sanity");
-        vm.roll(BIRTH + 4 * WINDOW + 1);
+        vm.roll(DEPLOY + 4 * WINDOW + 1);
         vm.expectRevert(SerialSigner.BadBlobFormat.selector);
         ext.isValidSerialSignature(message, blob);
     }
@@ -424,9 +424,9 @@ contract SerialSignerTest is Test {
         // both against the ONE grafted root.
         bytes32 msg1 = keccak256("gen-one-login");
 
-        // 1. old era: window 3 signs and verifies against the birth root
+        // 1. old era: window 3 signs and verifies against the deployment root
         SerialSigner.SerialBlob memory oldBlob = _blobFor(3, msg1, 0);
-        vm.roll(BIRTH + 3 * WINDOW + 2);
+        vm.roll(DEPLOY + 3 * WINDOW + 2);
         assertTrue(ext.isValidSerialSignature(msg1, oldBlob), "gen-1 valid pre-graft");
         bytes32 birthRootCaptured = ext.serialRoot(); // the tree gen-1 proved against
 
@@ -444,7 +444,7 @@ contract SerialSignerTest is Test {
         // then the oracle tree learns the same keys (it's the ground truth road)
         for (uint64 i = 0; i < 4; i++) oracleTree.append(abi.encode(newKeys[i]));
         ext.exposedFold(widthBefore, peaksBefore, _hashAddrs(newKeys));
-        assertTrue(ext.serialRoot() != birthRootCaptured, "root swapped vs birth");
+        assertTrue(ext.serialRoot() != birthRootCaptured, "root swapped vs deployment");
         // the two roads converge: the folded root equals the oracle's
         // append-built root — that's the graft honesty property, now
         // witnessed at the continuity level too.
@@ -454,7 +454,7 @@ contract SerialSignerTest is Test {
         //    named window matches the current one), the signature is
         //    cryptographically sound — yet verification reverts, because
         //    the inscribed tree no longer contains the proof's leaf.
-        vm.roll(BIRTH + 3 * WINDOW + 2);
+        vm.roll(DEPLOY + 3 * WINDOW + 2);
         vm.expectRevert();
         ext.isValidSerialSignature(msg1, oldBlob);
 
@@ -471,7 +471,7 @@ contract SerialSignerTest is Test {
         bytes32 msg2 = keccak256("gen-two-login");
         SerialSigner.SerialBlob memory newBlob =
             _blobForWithTree(16, msg2, oracleTree, N_KEYS + 4);
-        vm.roll(BIRTH + 16 * WINDOW + 2);
+        vm.roll(DEPLOY + 16 * WINDOW + 2);
         assertTrue(ext.isValidSerialSignature(msg2, newBlob), "gen-2 verifies post-graft");
 
         // 6. gen-2 dies on the PRE-graft root too (symmetry): gen-2's leaf
@@ -491,7 +491,7 @@ contract SerialSignerTest is Test {
         uint256 treeWidth
     ) internal view returns (SerialSigner.SerialBlob memory) {
         uint256 sk = uint256(keccak256(abi.encode("serial-key", window)));
-        uint64 height = BIRTH + window * WINDOW + 1;
+        uint64 height = DEPLOY + window * WINDOW + 1;
         bytes32 digest = ext.serialDigest(height, message);
         uint256 nodeIdx = MMR.getLeafIndex(window + 1);
         (, , bytes32[] memory peaks, bytes32[] memory sibs) = tree.getMerkleProof(nodeIdx);
@@ -511,25 +511,25 @@ contract SerialSignerTest is Test {
 
     function test_zero_stride_reverts() public {
         vm.expectRevert(SerialSigner.ZeroValidityWindow.selector);
-        new SerialSignerSkeleton(BIRTH, 0, bytes32(0), 0);
+        new SerialSignerSkeleton(DEPLOY, 0, bytes32(0), 0);
     }
 
     // ------------------------------------------------------------------
-    // computeRoot — the reference construction (pure; birth + renewal)
+    // computeRoot — the reference construction (pure; deployment + renewal)
     // ------------------------------------------------------------------
 
     function test_empty_root_is_defined() public view {
-        // the birth seed: a derivable constant, not caller lore
+        // the deployment seed: a derivable constant, not caller lore
         assertTrue(ext.emptyRoot() != bytes32(0));
     }
 
     function test_computeRoot_birth_builds_tree_from_addresses() public {
-        // birth path: zeros in, full state triple out. Feeds it the SAME
+        // deployment path: zeros in, full state triple out. Feeds it the SAME
         // keys as the setUp oracle tree — the roots must agree bit-for-bit.
         address[] memory addrs = new address[](N_KEYS);
         for (uint64 i = 0; i < N_KEYS; i++) addrs[i] = keys[i];
         (bytes32 root, uint256 width, bytes32[] memory peaks) = ext.computeRoot(bytes32(0), 0, new bytes32[](0), addrs);
-        assertEq(root, oracleTree.getRoot(), "birth root == oracle");
+        assertEq(root, oracleTree.getRoot(), "deployment root == oracle");
         assertEq(width, N_KEYS);
         assertEq(peaks.length, MMR.numOfPeaks(N_KEYS));
     }
@@ -604,7 +604,7 @@ contract SerialSignerTest is Test {
         assertEq(width, BIG_N, "all keys folded");
         assertEq(MMR.peakBagging(width, peaks), root, "peaks bag to root");
 
-        // 3. inscription: the ceremony's one write — birth by set, no fold.
+        // 3. inscription: the ceremony's one write — deployment by set, no fold.
         //    (Skeleton test path; the real wallet inscribes via constructor.)
         SerialSignerSkeleton big = new SerialSignerSkeleton(1000, 8, root, MAX_AHEAD);
 

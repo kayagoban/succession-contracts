@@ -58,7 +58,7 @@ contract SerialSignerFuzzTest is Test {
 
     SerialSignerFuzzHarness ext;
 
-    uint64 constant BIRTH = 1000;
+    uint64 constant DEPLOY = 1000;
     uint64 constant WINDOW = 8;
 
     // Each fuzz run deploys its OWN harness (root inscribed from the run's
@@ -67,7 +67,7 @@ contract SerialSignerFuzzTest is Test {
     function _deploy(bytes32 inscribedRoot, uint64 maxAhead)
         internal returns (SerialSignerFuzzHarness)
     {
-        return new SerialSignerFuzzHarness(BIRTH, WINDOW, inscribedRoot, maxAhead);
+        return new SerialSignerFuzzHarness(DEPLOY, WINDOW, inscribedRoot, maxAhead);
     }
 
     // ---- helpers ------------------------------------------------------------
@@ -150,8 +150,8 @@ contract SerialSignerFuzzTest is Test {
         uint256 sk = uint256(keccak256(abi.encode("fuzz-key", seedKey, w)));
         bytes32 realRoot = oracleTree.getRoot();
         ext = _deploy(realRoot, 64);
-        vm.roll(BIRTH + windowIdx * WINDOW + 1);
-        uint64 height = BIRTH + windowIdx * WINDOW + 1;
+        vm.roll(DEPLOY + windowIdx * WINDOW + 1);
+        uint64 height = DEPLOY + windowIdx * WINDOW + 1;
 
         bytes32 digest = ext.serialDigest(height, message);
         SerialSigner.SerialBlob memory blob = _honestBlob(leaves, w, sk, height, digest, realRoot);
@@ -179,8 +179,8 @@ contract SerialSignerFuzzTest is Test {
         bytes32 root = oracleTree.getRoot();
         ext = _deploy(root, 64);
 
-        vm.roll(BIRTH + WINDOW + 1); // window 1 current
-        uint64 height = BIRTH + WINDOW + 1;
+        vm.roll(DEPLOY + WINDOW + 1); // window 1 current
+        uint64 height = DEPLOY + WINDOW + 1;
         uint256 w = 1; // window 1's leaf is index 1 (binding: leaf == window)
         uint256 sk = uint256(keccak256(abi.encode("fuzz-key", seedKey, w)));
         bytes32 digest = ext.serialDigest(height, message);
@@ -243,7 +243,7 @@ contract SerialSignerFuzzTest is Test {
         ext = _deploy(bytes32(uint256(1)), 64); // any root; math is parameter-driven
         uint64 w = uint64(_bound(seedWindow, 0, 1024));
         // interior points and both edges of window w
-        uint64 start = BIRTH + w * WINDOW;
+        uint64 start = DEPLOY + w * WINDOW;
         uint64[4] memory probes = [
             start,          // first block of the window
             start + WINDOW - 1, // last block
@@ -260,7 +260,7 @@ contract SerialSignerFuzzTest is Test {
     // ---- P4: ceiling boundaries ----------------------------------------------
 
     function testFuzz_P4_ceiling_boundaries(uint256 seedMax, uint256 seedMsg, bytes32 message) public {
-        // Ceiling bounded so that now (BIRTH+1) + maxAhead stays inside
+        // Ceiling bounded so that now (DEPLOY+1) + maxAhead stays inside
         // window 0: maxAhead <= WINDOW - 2 keeps windowOf(now) ==
         // windowOf(hEdge) == 0 for the equality-admits probe. Cross-window
         // ceiling/now pairs are P1's territory (windowIdx varies there).
@@ -279,11 +279,11 @@ contract SerialSignerFuzzTest is Test {
 
         uint256 sk = uint256(keccak256(abi.encode("p4", seedMsg, 0))); // MUST be leaves[0]'s key
 
-        // h = now + max: ADMITS (equality). now = BIRTH+1 (window 0);
+        // h = now + max: ADMITS (equality). now = DEPLOY+1 (window 0);
         // maxAhead <= WINDOW-2 keeps hEdge in window 0 too, so the leaf
         // (ordinal 1 = window 0's leaf) verifies at hEdge.
-        uint64 hEdge = BIRTH + 1 + maxAhead;
-        vm.roll(BIRTH + 1);
+        uint64 hEdge = DEPLOY + 1 + maxAhead;
+        vm.roll(DEPLOY + 1);
         bytes32 d1 = ext.serialDigest(hEdge, message);
         SerialSigner.SerialBlob memory b1 = _honestBlob(leaves, 0, sk, hEdge, d1, root);
         assertTrue(_tryVerify(message, b1), "P4: h == now+max must admit");
@@ -296,7 +296,7 @@ contract SerialSignerFuzzTest is Test {
 
         // zero ceiling: current block only
         if (maxAhead == 0) {
-            uint64 hNow = BIRTH + 1;
+            uint64 hNow = DEPLOY + 1;
             bytes32 d3 = ext.serialDigest(hNow, message);
             SerialSigner.SerialBlob memory b3 = _honestBlob(leaves, 0, sk, hNow, d3, root);
             assertTrue(_tryVerify(message, b3), "P4: zero ceiling admits current block");

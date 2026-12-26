@@ -17,8 +17,8 @@ abstract contract SerialRootBuilder {
      * Pure; callable by anyone; no storage read or write.
      *
      * This is the ONE implementation of schedule-tree folding. The
-     * plugin uses it off-chain (eth_call, zero gas) for both birth and
-     * renewal: birth feeds the empty-tree seed, renewal feeds the
+     * plugin uses it off-chain (eth_call, zero gas) for both deployment and
+     * renewal: deployment feeds the empty-tree seed, renewal feeds the
      * current (root, width, peaks) state, and each call's output feeds
      * the next (chunked batches for large schedules). Independent
      * implementers reproduce THIS function's output bit-for-bit —
@@ -39,7 +39,7 @@ abstract contract SerialRootBuilder {
         for (uint256 i = 0; i < newAddresses.length; i++) {
             newLeafHashes[i] = keccak256(abi.encode(newAddresses[i]));
         }
-        // Birth seed: the empty tree's canonical self-root (peakBagging(0, [])),
+        // Deployment seed: the empty tree's canonical self-root (peakBagging(0, [])),
         // defined HERE so callers pass zeros and it just works. rollUp's
         // root-consistency check would otherwise demand the caller know it.
         if (width == 0) root = emptyRoot();
@@ -59,7 +59,7 @@ abstract contract SerialRootBuilder {
     }
 
     /// @notice The canonical root of the empty schedule tree — the seed
-    ///         every birth computation starts from. Derived, not configured.
+    ///         every deployment computation starts from. Derived, not configured.
     function emptyRoot() public pure returns (bytes32) {
         bytes32[] memory noPeaks = new bytes32[](0);
         return MMR.peakBagging(0, noPeaks);
