@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+/*
+  ============================================================================
+  SUCCESSION REGISTRY
+
+  Allows HDPath capable wallets to find their SucessorWallet contract. 
+  
+  Send walletOf the address created by the HDPath m/44'/60'/235711'/0'/0 
+
+  And it also implements ERC-XXXX as a SerialRootBuilder.
+
+  Because we had to put it somewhere.
+
+  ============================================================================
+*/
+
+import {SuccessionWallet} from "./SuccessionWallet.sol";
+import {SerialRootBuilder} from "./SerialRootBuilder.sol";
+
+contract SuccessionRegistry is SerialRootBuilder {
+    /// @notice creator's address => wallet contract address.
+    mapping(address => address) public walletOf;
+
+    error WalletAlreadyExists(address wallet);
+    error DisallowedDeletion();
+
+    /// @notice Deploys a wallet and records it under the first
+    ///         signer's address. The caller is a courier: it may be
+    ///         anyone with gas (the funding wallet, the founder, a
+    ///         web page), because ownership follows the signer, not
+    ///         the courier. One wallet per first signer, permanently.
+    function createWallet(
+        address firstSigner,  // first signer AND registered owner
+        uint256 stipend,      // delivery gas money handed to each successor key
+        uint64 validityWindow, // blocks a message signature stays valid
+        uint256 scheduleWidth, // leaf-count of the mined schedule tree
+        bytes32 scheduleRoot,  // MMR root over the whole mined schedule
+        uint64 maxHeightAhead  // break-glass default (blocks ahead of now)
+    ) external payable returns (address) {
+        address existing = walletOf[firstSigner];
+        if (existing != address(0)) revert WalletAlreadyExists(existing);
+
+        // The courier funds the deployment: the stipend due to signer 0
+        // rides this call (plus anything else the courier wishes to seed
+        // the treasury with). The constructor pays signer 0 from it. The
+        // mined schedule rides alongside: the wallet is deployed complete,
+        // its message-key tree inscribed from the first block.
+        SuccessionWallet w = (new SuccessionWallet){value: msg.value}(
+            firstSigner, stipend, validityWindow, scheduleWidth, scheduleRoot,
+            maxHeightAhead);
+        walletOf[firstSigner] = address(w);
+        return address(w);
+    }
+
+    function removeWallet(
+        address registryKey
+    ) external {
+        if (walletOf[registryKey] != msg.sender) revert DisallowedDeletion(); 
+        delete walletOf[registryKey];
+    }
+    
+
+}

@@ -1,0 +1,8 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+via_ir = true  # stack-too-deep in test helpers; sanctioned compiler cure
+fs_permissions = [{ access = "read", path = "./" }]
+gas_limit = 30000000000  # tests are eth_call-shaped compute; the
+                         # large-scale build+validate test needs ~17B gas
