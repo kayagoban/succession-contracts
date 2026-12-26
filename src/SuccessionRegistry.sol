@@ -27,10 +27,10 @@ contract SuccessionRegistry is SerialRootBuilder {
     error DisallowedDeletion();
 
     /// @notice Deploys a wallet and records it under the first
-    ///         signer's address. The caller is a courier: it may be
+    ///         signer's address. The caller is a wallet funder: it may be
     ///         anyone with gas (the funding wallet, the founder, a
     ///         web page), because ownership follows the signer, not
-    ///         the courier. One wallet per first signer, permanently.
+    ///         the wallet funder. One wallet per first signer, permanently.
     function createWallet(
         address firstSigner,  // first signer AND registered owner
         uint256 stipend,      // delivery gas money handed to each successor key
@@ -42,8 +42,8 @@ contract SuccessionRegistry is SerialRootBuilder {
         address existing = walletOf[firstSigner];
         if (existing != address(0)) revert WalletAlreadyExists(existing);
 
-        // The courier funds the deployment: the stipend due to signer 0
-        // rides this call (plus anything else the courier wishes to seed
+        // The wallet funder funds the deployment: the stipend due to signer 0
+        // rides this call (plus anything else the wallet funder wishes to seed
         // the treasury with). The constructor pays signer 0 from it. The
         // mined schedule rides alongside: the wallet is deployed complete,
         // its message-key tree inscribed from the first block.

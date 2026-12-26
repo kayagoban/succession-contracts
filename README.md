@@ -85,8 +85,8 @@ Bring-up: deploy the registry once with
 forge script script/DeployRegistry.s.sol --rpc-url $RPC_URL --broadcast
 ```
 
-It prints the `REGISTRY_ADDRESS` — the front door of the system. Couriers
-then call `createWallet()` on it to birth wallets, each courier funding a
+It prints the `REGISTRY_ADDRESS` — the front door of the system. Wallet funders
+then call `createWallet()` on it to birth wallets, each wallet funder funding a
 specific first signer and a specific mined schedule. The script deploys
 the registry only: it creates no wallets, mints no keys, and touches no
 schedule.
