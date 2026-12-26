@@ -37,7 +37,7 @@ contract SuccessionRegistry is SerialRootBuilder {
         uint64 validityWindow, // blocks a message signature stays valid
         uint256 scheduleWidth, // leaf-count of the mined schedule tree
         bytes32 scheduleRoot,  // MMR root over the whole mined schedule
-        uint64 maxHeightAhead  // break-glass default (blocks ahead of now)
+        uint64 maxHeightAhead  // initial ceiling (blocks ahead of now)
     ) external payable returns (address) {
         address existing = walletOf[firstSigner];
         if (existing != address(0)) revert WalletAlreadyExists(existing);

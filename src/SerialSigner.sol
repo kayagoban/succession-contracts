@@ -66,7 +66,7 @@ abstract contract SerialSigner {
     ///         opening height. A longer window relaxes dapp timing pressure.
     ///         Announced parameter, no blessed value.
     uint64 public immutable validityWindow;
-    /// @notice The break-glass ceiling: how many blocks ahead of the
+    /// @notice The message-height ceiling: how many blocks ahead of the
     ///         current block a signed message may name its height.
     ///         Read by the verifier at every verification, so a change
     ///         applies to every blob presented afterward. Set at
@@ -88,7 +88,7 @@ abstract contract SerialSigner {
     error ZeroValidityWindow();
     error BadBlobFormat();
 
-    /// @notice The break-glass: lower (or raise) the ceiling on how far
+    /// @notice Raise or lower the ceiling on how far
     ///         ahead of the current block a message may name its height.
     ///         Declared here, implemented by the inheriting wallet: the
     ///         authority check is the spender's door, which SerialSigner
@@ -103,7 +103,7 @@ abstract contract SerialSigner {
                                // the durable target, ≈4 blocks its 12s-
                                // cadence reading (both non-normative)
         bytes32 serialRoot_,  // MMR root over hashLeaf(nodeOf(window i), keccak(key_i))
-        uint64 maxHeightAhead_ // break-glass default: how far ahead of
+        uint64 maxHeightAhead_ // initial ceiling: how far ahead of
                                // the current block a message may name
                                // its height (blocks). Chosen at
                                // deployment; changeable by the owner.
@@ -181,7 +181,7 @@ abstract contract SerialSigner {
         uint64 now_ = uint64(block.number);
         if (windowOf(blob.height) != windowOf(now_)) revert BadBlobFormat(); // window mismatch
 
-        // The break-glass ceiling: the named height may not sit further
+        // The ceiling: the named height may not sit further
         // than maxHeightAhead blocks ahead of the current block. Read at
         // verification time, so a change binds every blob presented after.
         if (blob.height > now_ + maxHeightAhead) revert BadBlobFormat();

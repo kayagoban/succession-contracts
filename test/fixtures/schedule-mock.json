@@ -18,5 +18,5 @@
   "peaks": ["0xde9a1da6f8ae7634e32a4579cceeb2b76e5d8c272a89558925708f0df6f7c004"],
   "validity_window": 100,
   "max_height_ahead": 1000,
-  "_note_defaults": "validityWindow/maxHeightAhead chosen for integration pacing: window 100 blocks ≈ one window per few anvil batches; ceiling 1000 blocks is roomy for ceremony message tests, and break-glass lowering is its own staged step."
+  "_note_defaults": "validityWindow/maxHeightAhead chosen for integration pacing: window 100 blocks ≈ one window per few anvil batches; ceiling 1000 blocks is roomy for ceremony message tests, and tightening the ceiling is its own staged step."
 }

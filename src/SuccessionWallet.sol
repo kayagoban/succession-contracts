@@ -30,7 +30,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
                                // the same wall-clock seconds everywhere)
         uint256 scheduleWidth_,// leaf-count of the mined schedule tree
         bytes32 scheduleRoot_, // MMR root over the whole mined schedule
-        uint64 maxHeightAhead_ // break-glass default: how far ahead of
+        uint64 maxHeightAhead_ // initial ceiling: how far ahead of
                                // the current block a message may name
                                // its height (blocks)
     ) payable SerialWallet(firstSigner, stipend_)
@@ -59,10 +59,9 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
         payable(to).transfer(address(this).balance);
     }
 
-    /// @notice The break-glass: the wallet's own authority (the same
-    ///         door that spends) lowers or raises the ceiling on how
-    ///         far ahead of the current block a message may name its
-    ///         height. Single value, single act; read at verification,
+    /// @notice Raise or lower the message-height ceiling. The wallet's
+    ///         own authority (the same door that spends) guards the
+    ///         change: single value, single act, read at verification,
     ///         so the change binds every blob presented afterward.
     function setMaxHeightAhead(uint64 newMax) external override {
         if (msg.sender != signer) revert NotAllowedSigner();

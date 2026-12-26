@@ -40,7 +40,7 @@ contract SuccessionWalletTest is Test {
     // contents). Width must be > 0 — a born wallet carries a real schedule.
     // The schedule tests below build real trees via SerialSigner.computeRoot.
     uint64 constant BIRTH_WINDOW = 8;
-    uint64 constant MAX_AHEAD = 8; // break-glass default for tests
+    uint64 constant MAX_AHEAD = 8; // initial ceiling for tests
     uint256 constant BIRTH_WIDTH = 4;
     bytes32 constant BIRTH_ROOT = bytes32(uint256(0xAB1E5C4ED1234));
 
@@ -78,14 +78,14 @@ contract SuccessionWalletTest is Test {
         assertEq(wallet.maxHeightAhead(), 0);
     }
 
-    // INTENT: prove the ceiling dial rejects a non-signer AND leaves the
+    // INTENT: prove the ceiling rejects a non-signer AND leaves the
     // value untouched on refusal — an authority check, not just a revert.
     function test_revertIf_setMaxHeightAhead_byNonSigner() public {
         // the guard is the spender's door: only the current signer
         vm.prank(ADDR0); // a stranger to this wallet
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);
         wallet.setMaxHeightAhead(0);
-        assertEq(wallet.maxHeightAhead(), MAX_AHEAD, "glass unchanged after refused turn");
+        assertEq(wallet.maxHeightAhead(), MAX_AHEAD, "ceiling unchanged after refused change");
     }
 
     // INTENT: prove the base wallet deploys standalone, registry-free,
@@ -258,7 +258,7 @@ contract SuccessionWalletTest is Test {
         assertEq(wallet.signer(), thirdSigner, "signer seat still moves");
     }
 
-    // INTENT: prove the stipend dial is reachable on the composed wallet
+    // INTENT: prove the stipend is changeable on the composed wallet
     // by the current signer.
     function test_setStipend_byCurrentSigner() public {
         vm.prank(firstSigner);
@@ -267,7 +267,7 @@ contract SuccessionWalletTest is Test {
         assertEq(wallet.stipend(), 0.02 ether);
     }
 
-    // INTENT: prove the stipend dial rejects strangers on the composed
+    // INTENT: prove stipend changes by strangers are rejected on the composed
     // wallet.
     function test_revertIf_setStipend_byNonSigner() public {
         vm.prank(trash);
@@ -275,7 +275,7 @@ contract SuccessionWalletTest is Test {
         wallet.setStipend(0.02 ether);
     }
 
-    // INTENT: prove the stipend dial is current-seat authority only —
+    // INTENT: prove stipend changes are current-seat authority only —
     // a retired key cannot resize it.
     function test_revertIf_setStipend_byRetiredSigner() public {
         vm.prank(firstSigner);

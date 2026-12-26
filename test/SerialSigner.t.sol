@@ -23,7 +23,7 @@ contract SerialSignerSkeleton is SerialSigner, SerialRootBuilder {
     constructor(uint64 bh, uint64 s, bytes32 r, uint64 m) SerialSigner(bh, s, r, m) {}
 
     /// @dev The authority shim: the skeleton seats any caller as the
-    ///      ceiling's owner — protocol tests exercise the dial's
+    ///      ceiling's owner — protocol tests exercise the parameter's
     ///      semantics, not its guard (the guard's home is
     ///      SuccessionWallet, tested there).
     function setMaxHeightAhead(uint64 newMax) external override {
@@ -66,7 +66,7 @@ contract SerialSignerTest is Test {
     // key schedule: 16 leaf keys, deterministic
     uint256 constant N_KEYS = 16;
     uint64 constant WINDOW = 8;
-    uint64 constant MAX_AHEAD = 4; // break-glass default for tests
+    uint64 constant MAX_AHEAD = 4; // initial ceiling for tests
     uint64 constant BIRTH = 1000;
 
     address[] keys;
@@ -91,7 +91,7 @@ contract SerialSignerTest is Test {
             BIRTH,               // birthHeight
             WINDOW,              // stride
             oracleTree.getRoot(), // inscribed root
-            MAX_AHEAD            // break-glass default
+            MAX_AHEAD            // initial ceiling
         );
 
         // park the chain inside window 3
@@ -178,7 +178,7 @@ contract SerialSignerTest is Test {
         assertTrue(ext.isValidSerialSignature(message, blob), "happy path");
     }
 
-    // --- break-glass ceiling ---
+    // --- the ceiling (maxHeightAhead) ---
 
     function test_ceiling_admits_height_within_max_ahead() public {
         // chain parked at BIRTH + 3*WINDOW + 2; MAX_AHEAD = 4: a height
@@ -199,31 +199,31 @@ contract SerialSignerTest is Test {
         ext.isValidSerialSignature(message, blob);
     }
 
-    function test_break_glass_tightening_kills_pending_blob() public {
+    function test_tightenedCeiling_killsPendingBlob() public {
         // a blob collected under a permissive ceiling dies the moment the
-        // owner lowers the dial — the read-at-verification rule.
+        // owner tightens it — the read-at-verification rule.
         bytes32 message = keccak256("please-sign");
         uint64 now_ = BIRTH + 3 * WINDOW + 2;
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, now_ + MAX_AHEAD);
         assertTrue(ext.isValidSerialSignature(message, blob), "pre-tighten sanity");
 
-        ext.setMaxHeightAhead(0); // the strictest glass: nothing ahead of now
+        ext.setMaxHeightAhead(0); // the strictest value: nothing ahead of now
         vm.expectRevert(SerialSigner.BadBlobFormat.selector);
         ext.isValidSerialSignature(message, blob);
     }
 
-    function test_break_glass_loosening_restores_acceptance() public {
+    function test_raisedCeiling_admitsFormerlyRejectedBlob() public {
         bytes32 message = keccak256("please-sign");
         uint64 now_ = BIRTH + 3 * WINDOW + 2;
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, now_ + MAX_AHEAD + 1);
 
         ext.setMaxHeightAhead(MAX_AHEAD + 10);
-        assertTrue(ext.isValidSerialSignature(message, blob), "raised dial admits");
+        assertTrue(ext.isValidSerialSignature(message, blob), "raised ceiling admits");
     }
 
     function test_zero_ceiling_admits_current_height_only() public {
-        // glass fully lowered: a height ahead of now reverts even though
-        // its window is current; a height AT now still verifies.
+        // ceiling fully tightened to zero: a height ahead of now reverts
+        // even though its window is current; a height AT now still verifies.
         bytes32 message = keccak256("please-sign");
         uint64 now_ = BIRTH + 3 * WINDOW + 2;
 

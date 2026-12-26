@@ -151,14 +151,14 @@ contract SerialWalletTest is Test {
     // Stipend
     // ---------------------------------------------------------------
 
-    // INTENT: prove the current signer can resize the stipend dial.
+    // INTENT: prove the current signer can change the stipend.
     function test_setStipend_byCurrentSigner() public {
         vm.prank(firstSigner);
         wallet.setStipend(0.02 ether);
         assertEq(wallet.stipend(), 0.02 ether);
     }
 
-    // INTENT: prove the stipend dial belongs to the current signer alone.
+    // INTENT: prove only the current signer can change the stipend.
     function test_revertIf_setStipend_byNonSigner() public {
         vm.prank(thirdSigner);
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);

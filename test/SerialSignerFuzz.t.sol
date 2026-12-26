@@ -47,7 +47,7 @@ contract SerialSignerFuzzHarness is SerialSigner, SerialRootBuilder {
     constructor(uint64 bh, uint64 s, bytes32 r, uint64 m) SerialSigner(bh, s, r, m) {}
 
     /// @dev The authority shim (same as SerialSignerTest's skeleton): the
-    ///      fuzz suite exercises the dial's semantics, not its guard.
+    ///      fuzz suite exercises the parameter's semantics, not its guard.
     function setMaxHeightAhead(uint64 newMax) external override {
         maxHeightAhead = newMax;
     }
