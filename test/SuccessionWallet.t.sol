@@ -109,14 +109,14 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the deployment funding splits correctly: the first signer
     // receives exactly the stipend, the surplus stays in the treasury.
-    function test_birth_fundsFirstSigner() public {
+    function test_deployment_fundsFirstSigner() public {
         assertEq(firstSigner.balance, STIPEND, "first signer holds exactly their stipend");
         assertEq(address(wallet).balance, 0.015 ether, "surplus stays in the treasury");
     }
 
     // INTENT: prove the registry refuses deployment when the funding cannot
     // cover the first stipend — no wallet may start unable to pay.
-    function test_revertIf_birth_underfunded() public {
+    function test_revertIf_deployment_underfunded() public {
         vm.prank(ADDR0);
         vm.expectRevert();
         registry.createWallet{value: 0.001 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
@@ -290,19 +290,22 @@ contract SuccessionWalletTest is Test {
     // Loud failure — one bit, one truth
     // ---------------------------------------------------------------
 
-    // INTENT: prove the all-or-nothing rule: a rejecting destination
-    // reverts the whole succession — seat, index, and stipend all rewind.
-    function test_failedInnerCall_revertsEverything() public {
+    // INTENT: prove rotation-priority through the composed wallet: a
+    // rejecting destination does NOT unwind the succession — the seat
+    // moves, the index advances, and the failure is announced by
+    // TransactionFailed instead of a revert.
+    function test_failedInnerCall_rotatesAndAnnounces() public {
         Recipient bomb = new Recipient();
         uint256 indexBefore = wallet.hdPathIndex();
 
+        vm.expectEmit(true, true, true, true, address(wallet));
+        emit SerialWallet.TransactionFailed(address(bomb));
         vm.prank(firstSigner);
-        vm.expectRevert();
         wallet.transact(address(bomb), 0, abi.encodeWithSelector(Recipient.boom.selector), secondSigner);
 
-        assertEq(wallet.signer(), firstSigner, "signer did not move");
-        assertEq(wallet.hdPathIndex(), indexBefore, "index did not advance");
-        assertEq(secondSigner.balance, 0, "no stipend leaked");
+        assertEq(wallet.signer(), secondSigner, "signer moved despite failed cargo");
+        assertEq(wallet.hdPathIndex(), indexBefore + 1, "index advanced despite failed cargo");
+        assertEq(secondSigner.balance, STIPEND, "stipend paid before the failing cargo");
     }
 
     // INTENT: prove transact() can drive a real external contract with

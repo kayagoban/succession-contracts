@@ -87,7 +87,9 @@ contract GasABTest is Test {
         assertFalse(okA && okB, "both refuse self-succession");
         assertEq(a.hdPathIndex(), b.hdPathIndex(), "neither advanced on refusal");
 
-        // failing external call: both revert, both keep the seat
+        // failing external call: both SUCCEED at the outer level
+        // (rotation-first), both announce TransactionFailed, both land
+        // on the same seat.
         Recipient bomb = new Recipient();
         vm.deal(address(a), 0.01 ether);
         vm.deal(address(b), 0.01 ether);
@@ -101,7 +103,10 @@ contract GasABTest is Test {
                 address(bomb), 0.005 ether,
                 abi.encodeWithSelector(Recipient.boom.selector), nextSigner));
         vm.stopPrank();
-        assertFalse(okA && okB, "both revert on a failed spend");
-        assertEq(a.signer(), b.signer(), "neither moved the seat on failure");
+        assertTrue(okA, "baseline rotation survives a failed spend");
+        assertTrue(okB, "production rotation survives a failed spend");
+        assertEq(a.signer(), b.signer(), "seats agree after the failed spend");
+        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree after the failed spend");
+        assertEq(nextSigner.balance / 2, STIPEND, "stipends agree: paid before the cargo");
     }
 }

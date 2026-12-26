@@ -13,6 +13,59 @@ contract RejectingTarget {
     }
 }
 
+/// @notice Consumes as much of its gas budget as it can, then reverts —
+///         models a hostile/looping callee trying to starve the epilogue.
+contract GasBurner {
+    fallback() external payable {
+        assembly ("memory-safe") {
+            let g := gas()
+            for {} gt(g, 200) { g := sub(g, 1) } {
+                pop(g)
+                g := sub(gas(), 1)
+            }
+            invalid()
+        }
+    }
+    receive() external payable {
+        assembly ("memory-safe") {
+            let g := gas()
+            for {} gt(g, 200) { g := sub(g, 1) } {
+                pop(g)
+                g := sub(gas(), 1)
+            }
+            invalid()
+        }
+    }
+}
+
+/// @notice Records calldata arriving through the wallet's assembly call,
+///         proving the add(data.offset, 32) arithmetic passes arguments intact.
+contract Counter {
+    uint256 public count;
+    uint256 public last;
+
+    function bump(uint256 n) external payable {
+        count++;
+        last = n;
+    }
+}
+
+/// @notice Refuels the wallet like Replenisher, but its receive() reverts
+///         after the send-back — the refuel stands while the cargo fails,
+///         proving inner side effects are not unwound under rotation-first.
+contract PoisonedReplenisher {
+    SerialWallet immutable wallet;
+
+    constructor(SerialWallet w) {
+        wallet = w;
+    }
+
+    receive() external payable {
+        payable(address(wallet)).call{value: msg.value}("");
+        revert("poisoned refuel");
+    }
+}
+
 /// @notice Sends ETH to a wallet during its own transact() external call,
 ///         modeling a dapp interaction that replenishes the wallet mid-tx.
 contract Replenisher {
@@ -86,25 +139,72 @@ contract SerialWalletTest is Test {
         assertEq(wallet.hdPathIndex(), 1);
     }
 
-    // INTENT: prove the rotation event SignerIsSeated() fires on every
-    // successful transact() — the emission tooling listens for.
-    function test_transact_emitsSignerIsSeated() public {
+    // INTENT: prove the rotation event SignerIsChanged() fires on every
+    // transact() — the emission tooling listens for this name.
+    function test_transact_emitsSignerIsChanged() public {
         vm.deal(address(wallet), 0.1 ether);
         vm.expectEmit(true, true, true, true, address(wallet));
-        emit SerialWallet.SignerIsSeated();
+        emit SerialWallet.SignerIsChanged();
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
     }
 
-    // INTENT: prove a failed inner call reverts the whole transact() frame,
-    // so no SignerIsSeated() log can survive a failed succession.
-    function test_failedInnerCall_emitsNothing() public {
+    // INTENT: prove rotation-priority — a failed inner call does NOT
+    // unwind the succession: the seat moves, the index advances, and the
+    // failure is announced by TransactionFailed instead of a revert.
+    function test_failedInnerCall_rotatesAndAnnounces() public {
         vm.deal(address(wallet), 0.1 ether);
         RejectingTarget target = new RejectingTarget();
+
+        vm.expectEmit(true, true, true, true, address(wallet));
+        emit SerialWallet.TransactionFailed(address(target));
         vm.prank(firstSigner);
-        vm.expectRevert(abi.encodeWithSelector(SerialWallet.SpendCallFailed.selector, address(target)));
         wallet.transact(address(target), 0.01 ether, "", secondSigner);
-        // no emit assertion: the revert erased the frame's logs entirely
+
+        assertEq(wallet.signer(), secondSigner, "rotation stands despite failed cargo");
+        assertEq(wallet.hdPathIndex(), 1, "index advanced despite failed cargo");
+        assertEq(secondSigner.balance, STIPEND, "stipend paid before the failing cargo");
+        assertEq(address(wallet).balance, 0.1 ether - STIPEND, "cargo value stayed home");
+    }
+
+    // INTENT: prove the wallet cannot be starved of its epilogue — a callee
+    // that burns every unit of gas forwarded to it still leaves the
+    // TransactionFailed event and a standing rotation behind.
+    function test_oogLoopingCallee_eventSurvives() public {
+        GasBurner burner = new GasBurner();
+        vm.deal(address(wallet), 0.1 ether);
+
+        vm.expectEmit(true, true, true, true, address(wallet));
+        emit SerialWallet.TransactionFailed(address(burner));
+        vm.prank(firstSigner);
+        wallet.transact(address(burner), 0.01 ether, "", secondSigner);
+
+        assertEq(wallet.signer(), secondSigner, "rotation survives a gas-burning callee");
+    }
+
+    // INTENT: prove the reserve arms correctly — at a budget where EIP-150's
+    // 63/64 cap binds (any budget under ~320k), the forwarded gas is clamped
+    // and the effective reserve GROWS beyond EPILOGUE_RESERVE. A gas-burning
+    // callee cannot undo the rotation even on a deliberately lean budget.
+    function test_tinyBudget_epilogueStillAfforded() public {
+        GasBurner burner = new GasBurner();
+        vm.deal(address(wallet), 0.1 ether);
+        vm.prank(firstSigner);
+        wallet.transact{gas: 200_000}(address(burner), 0.01 ether, "", secondSigner);
+        assertEq(wallet.signer(), secondSigner, "rotation survives a clamped-budget burn");
+    }
+
+    // INTENT: prove calldata reaches the callee intact through the
+    // assembly call — add(data.offset, 32) skips the ABI length word only.
+    function test_transact_calldataArrivesIntact() public {
+        Counter counter = new Counter();
+        vm.deal(address(wallet), 0.1 ether);
+        vm.prank(firstSigner);
+        wallet.transact(
+            address(counter), 0, abi.encodeWithSelector(Counter.bump.selector, uint256(42)), secondSigner
+        );
+        assertEq(counter.last(), 42, "arg decoded intact at the callee");
+        assertEq(counter.count(), 1, "callee executed");
     }
 
     // INTENT: prove the stipend lands on the successor at rotation —
@@ -176,11 +276,7 @@ contract SerialWalletTest is Test {
     }
 
     // ---------------------------------------------------------------
-    // Atomicity
-    // ---------------------------------------------------------------
-
-    // ---------------------------------------------------------------
-    // Refuel-during-transact (post-call stipend read)
+    // Refuel-during-transact (stipend-first, post-call balance read)
     //
     // User story: a properly funded signer with an underfunded wallet can
     // keep the chain of rotations alive by making a tx that replenishes the
@@ -235,22 +331,31 @@ contract SerialWalletTest is Test {
         assertEq(wallet.signer(), secondSigner, "signer moved anyway");
     }
 
-    function test_revertedCallAfterRefuel_paysNoStipend() public {
-        // Failure path under the NEW order: external call refuels THEN
-        // reverts — no stipend, no succession; all-or-nothing holds.
-        // The replenisher's send-back happens inside the call frame;
-        // reverting the frame unwinds the refuel with it.
-        vm.deal(address(wallet), 0.1 ether);
+    function test_failedCallAfterRefuel_keepsRefuelAndPays() public {
+        // The replenisher's send-back survives the failed cargo: inner-frame
+        // side effects are NOT unwound, because the outer frame no longer
+        // reverts. The successor is funded from money that arrived mid-tx.
+        Replenisher replenisher = new Replenisher(wallet);
+        vm.deal(address(replenisher), 1 ether);
         vm.deal(firstSigner, 1 ether);
-        RejectingTarget target = new RejectingTarget();
 
         vm.prank(firstSigner);
-        vm.expectRevert(abi.encodeWithSelector(SerialWallet.SpendCallFailed.selector, address(target)));
-        wallet.transact(address(target), 0.01 ether, "", secondSigner);
+        wallet.transact{value: 0.5 ether}(
+            address(replenisher), 0.5 ether, "", secondSigner
+        );
+        assertEq(address(wallet).balance, 0.5 ether - STIPEND, "refuel landed");
+        assertEq(wallet.signer(), secondSigner, "rotation stands");
 
-        assertEq(wallet.signer(), firstSigner, "signer unmoved after failed transact");
-        assertEq(address(wallet).balance, 0.1 ether, "wallet balance intact");
-        assertEq(secondSigner.balance, 0, "no stipend leaked on revert");
+        vm.deal(secondSigner, 1 ether);
+        PoisonedReplenisher poisoner = new PoisonedReplenisher(wallet);
+        vm.prank(secondSigner);
+        wallet.transact{value: 0.5 ether}(
+            address(poisoner), 0.5 ether, "", thirdSigner
+        );
+        // poisoner refuels then reverts its own frame: the wallet keeps the
+        // refuel, announces the failure, and still completes the succession.
+        assertEq(wallet.signer(), thirdSigner, "rotation stands through a poisoned refuel");
+        assertEq(wallet.hdPathIndex(), 2, "index advanced through the poison");
     }
 
     // ---------------------------------------------------------------

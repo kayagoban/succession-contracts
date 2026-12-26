@@ -1,5 +1,8 @@
-// A: SerialWallet WITHOUT ERC-1271 - everything else identical.
-// Companion to GasAB.t.sol (kept: the A/B verdict lives in two files).
+// A: an independent hand-written clone of the rotation wallet, kept
+// deliberately separate from src/: if the wallet's succession behavior
+// ever drifts from its own baseline, the differential test names it.
+// Semantics mirror SerialWallet.sol exactly — rotation-first, stipend
+// before cargo, TransactionFailed event, EPILOGUE_RESERVE.
 pragma solidity ^0.8.24;
 import {ECDSA} from "../lib/openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 contract WalletA {
@@ -9,7 +12,9 @@ contract WalletA {
     error UnderFundedWallet();
     error WrongNextSignerHDPath();
     error NotAllowedSigner();
-    error SpendCallFailed(address to);
+    uint256 constant EPILOGUE_RESERVE = 5_000;
+    event SignerIsChanged();
+    event TransactionFailed(address to);
     constructor(address initialSigner, uint256 stipend_) payable {
         if (msg.value < stipend_) revert UnderFundedWallet();
         signer = initialSigner;
@@ -21,9 +26,8 @@ contract WalletA {
         if (msg.sender != signer) revert NotAllowedSigner();
         if (nextSigner == signer) revert WrongNextSignerHDPath();
         signer = nextSigner;
+        emit SignerIsChanged();
         hdPathIndex = hdPathIndex + 1;
-        (bool ok, ) = to.call{value: value}(data);
-        if (!ok) revert SpendCallFailed(to);
         uint256 balance = address(this).balance;
         if (balance > 0) {
             if (balance >= stipend) {
@@ -32,6 +36,25 @@ contract WalletA {
                 payable(nextSigner).transfer(balance);
             }
         }
+        bool ok;
+        // Copy the cargo's bytes to memory rather than pointing assembly
+        // at calldata internals: data.offset in a dynamic-position calldata
+        // arg is ABI-tail-relative, and hand-computing that offset inside
+        // the parent frame is exactly the kind of arithmetic that silently
+        // shifts by a word. abi.decode/memory copy keeps the pointer math
+        // in the compiler's hands.
+        bytes memory payload = data;
+        assembly ("memory-safe") {
+            // Forward everything except the aftermath reserve. Guard the
+            // subtraction: if the frame somehow arrives here with less
+            // gas than the reserve (a gas-starved outer call), sub()
+            // would underflow and panic — a zero budget must be legal.
+            let g := gas()
+            let budget := 0
+            if gt(g, EPILOGUE_RESERVE) { budget := sub(g, EPILOGUE_RESERVE) }
+            ok := call(budget, to, value, add(payload, 32), mload(payload), 0, 0)
+        }
+        if (!ok) emit TransactionFailed(to);
     }
     function setStipend(uint256 newStipend) external {
         if (msg.sender != signer) revert NotAllowedSigner();
