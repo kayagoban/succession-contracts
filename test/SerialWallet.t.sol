@@ -56,7 +56,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove birth pays the first signer exactly the stipend and
     // parks nothing extra in the wallet.
-    function test_InitialSignerFundedAtBirth() public view {
+    function test_initialSigner_fundedAtBirth() public view {
         assertEq(firstSigner.balance, STIPEND, "initial signer holds the stipend");
         assertEq(address(wallet).balance, 0, "no surplus at birth");
         assertEq(wallet.signer(), firstSigner);
@@ -65,7 +65,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove a deployment that cannot cover its first stipend is
     // rejected at the constructor — no wallet starts insolvent.
-    function test_UnderfundedBirthReverts() public {
+    function test_revertIf_underfundedBirth() public {
         vm.deal(address(this), 0.001 ether);
         vm.expectRevert(SerialWallet.UnderFundedWallet.selector);
         new SerialWallet{value: 0.001 ether}(firstSigner, 0.015 ether);
@@ -77,7 +77,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove a successful transact() seats the named successor and
     // advances hdPathIndex by exactly one — the rotation's two state effects.
-    function test_TransactMovesSignerAndIndex() public {
+    function test_transact_movesSigner_andIndex() public {
         vm.deal(address(wallet), 0.1 ether);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -88,7 +88,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the rotation event SignerIsSeated() fires on every
     // successful transact() — the emission tooling listens for.
-    function test_TransactEmitsSignerIsSeatedOnSuccess() public {
+    function test_transact_emitsSignerIsSeated() public {
         vm.deal(address(wallet), 0.1 ether);
         vm.expectEmit(true, true, true, true, address(wallet));
         emit SerialWallet.SignerIsSeated();
@@ -98,7 +98,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove a failed inner call reverts the whole transact() frame,
     // so no SignerIsSeated() log can survive a failed succession.
-    function test_FailedTransactEmitsNothing() public {
+    function test_failedInnerCall_emitsNothing() public {
         vm.deal(address(wallet), 0.1 ether);
         RejectingTarget target = new RejectingTarget();
         vm.prank(firstSigner);
@@ -109,7 +109,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the stipend lands on the successor at rotation —
     // the mechanism that keeps the lineage funded.
-    function test_TransactPaysSuccessorStipend() public {
+    function test_transact_paysSuccessorStipend() public {
         vm.deal(address(wallet), 0.1 ether);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -120,7 +120,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove authority is checked against msg.sender — any address
     // that is not the current signer cannot rotate or spend.
-    function test_ForeignerCannotTransact() public {
+    function test_revertIf_callerNotSigner() public {
         vm.prank(thirdSigner);
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -128,7 +128,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove one-key-one-spend — after rotating, the previous
     // signer's authority is gone, not merely shadowed.
-    function test_OldSignerCannotTransactAgain() public {
+    function test_revertIf_retiredSignerSpends() public {
         vm.deal(address(wallet), 0.1 ether);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -140,7 +140,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the schedule must move forward — nextSigner == signer
     // reverts, so the rotation counter cannot be spun in place.
-    function test_SelfSuccessionRejected() public {
+    function test_revertIf_selfSuccession() public {
         vm.deal(address(wallet), 0.1 ether);
         vm.prank(firstSigner);
         vm.expectRevert(SerialWallet.WrongNextSignerHDPath.selector);
@@ -152,14 +152,14 @@ contract SerialWalletTest is Test {
     // ---------------------------------------------------------------
 
     // INTENT: prove the current signer can resize the stipend dial.
-    function test_SetStipendByCurrentSigner() public {
+    function test_setStipend_byCurrentSigner() public {
         vm.prank(firstSigner);
         wallet.setStipend(0.02 ether);
         assertEq(wallet.stipend(), 0.02 ether);
     }
 
     // INTENT: prove the stipend dial belongs to the current signer alone.
-    function test_SetStipendByForeignerRejected() public {
+    function test_revertIf_setStipend_byNonSigner() public {
         vm.prank(thirdSigner);
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);
         wallet.setStipend(0.02 ether);
@@ -167,7 +167,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove an underfunded wallet still completes the rotation by
     // forwarding its entire balance — succession never deadlocks on poverty.
-    function test_LowBalancePaysWhatExists() public {
+    function test_belowStipend_forwardsWholeBalance() public {
         vm.deal(address(wallet), 0.001 ether);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -187,7 +187,7 @@ contract SerialWalletTest is Test {
     // wallet — the stipend must be paid from POST-call balance.
     // ---------------------------------------------------------------
 
-    function test_RefuelDuringTxStillPaysStipend() public {
+    function test_refuelDuringTx_paysStipend() public {
         // Wallet starts EMPTY; the signer alone is funded.
         Replenisher replenisher = new Replenisher(wallet);
         vm.deal(address(replenisher), 1 ether);
@@ -207,7 +207,7 @@ contract SerialWalletTest is Test {
         assertEq(wallet.hdPathIndex(), 1);
     }
 
-    function test_RefuelPartialPaysWhatArrived() public {
+    function test_partialRefuel_paysWhatArrived() public {
         // Replenishment smaller than stipend: successor gets all of it.
         Replenisher replenisher = new Replenisher(wallet);
         vm.deal(address(replenisher), 1 ether);
@@ -222,7 +222,7 @@ contract SerialWalletTest is Test {
         assertEq(address(wallet).balance, 0, "nothing left behind");
     }
 
-    function test_EmptyWalletEmptyCallNoStipendLeak() public {
+    function test_emptyWallet_noStipendLeak() public {
         // Wallet empty, external call succeeds but brings nothing: no
         // stipend can be paid; succession still completes (die-on-use).
         Replenisher replenisher = new Replenisher(wallet);
@@ -235,7 +235,7 @@ contract SerialWalletTest is Test {
         assertEq(wallet.signer(), secondSigner, "signer moved anyway");
     }
 
-    function test_RevertedCallPaysNoStipendEvenAfterRefuel() public {
+    function test_revertedCallAfterRefuel_paysNoStipend() public {
         // Failure path under the NEW order: external call refuels THEN
         // reverts — no stipend, no succession; all-or-nothing holds.
         // The replenisher's send-back happens inside the call frame;
@@ -260,7 +260,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the base wallet's exit door opens only for the current
     // signer, and a refused attempt leaves the balance untouched.
-    function test_BareWalletScrapeForeignerRejected() public {
+    function test_revertIf_scrape_byNonSigner() public {
         vm.deal(address(wallet), 0.05 ether);
         vm.prank(thirdSigner);
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);
@@ -271,7 +271,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the exit door follows the signer seat, not the birth
     // address — a successor can scrape at any rotation index.
-    function test_BareWalletScrapeByNewSignerAfterRotation() public {
+    function test_scrape_afterRotation_byNewSigner() public {
         // The door belongs to whoever holds the signer seat, at any index.
         vm.deal(address(wallet), 0.05 ether);
         vm.deal(firstSigner, 1 ether);
@@ -286,7 +286,7 @@ contract SerialWalletTest is Test {
 
     // INTENT: prove the base wallet's exit is repeatable — with no
     // registry line to delete, each scrape drains whatever accrued since.
-    function test_BareWalletScrapeIsRepeatable() public {
+    function test_scrape_repeatableOnBareWallet() public {
         // No registry line to die: unlike the registered exit, the
         // unregistered exit can be repeated — each call just drains
         // whatever balance has accumulated since.

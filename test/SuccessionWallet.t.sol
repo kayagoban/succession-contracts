@@ -64,7 +64,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the ceiling constructor parameter lands in readable
     // state — tooling reads it to size the heights it asks signers to name.
-    function test_MaxHeightAheadSetAtDeploymentAndReadable() public view {
+    function test_maxHeightAhead_readableAtDeployment() public view {
         // the constructor parameter lands in state; the plugin reads it
         // to size the height it asks the signer to name.
         assertEq(wallet.maxHeightAhead(), MAX_AHEAD);
@@ -72,7 +72,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the ceiling's authority check is the spender's door:
     // the current signer can lower or raise it.
-    function test_SignerCanTurnTheGlass() public {
+    function test_setMaxHeightAhead_byCurrentSigner() public {
         vm.prank(firstSigner);
         wallet.setMaxHeightAhead(0);
         assertEq(wallet.maxHeightAhead(), 0);
@@ -80,7 +80,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the ceiling dial rejects a non-signer AND leaves the
     // value untouched on refusal — an authority check, not just a revert.
-    function test_StrangerCannotTurnTheGlass() public {
+    function test_revertIf_setMaxHeightAhead_byNonSigner() public {
         // the guard is the spender's door: only the current signer
         vm.prank(ADDR0); // a stranger to this wallet
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);
@@ -90,7 +90,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the base wallet deploys standalone, registry-free,
     // and funds its first signer exactly like a registry-born one.
-    function test_BareSerialWalletIsDeployableByAnyone() public {
+    function test_bareWallet_deployableByAnyone() public {
         // The base is registry-free by design: anyone can deploy one,
         // and it pays its initial signer the stipend as usual. Fresh
         // signer so the balance check is isolated from setUp's wallet.
@@ -103,20 +103,20 @@ contract SuccessionWalletTest is Test {
     }
 
     // INTENT: prove the registry records creator -> wallet at birth.
-    function test_WalletIsRegistered() public view {
+    function test_createWallet_recordsRegistryEntry() public view {
         assertEq(registry.walletOf(firstSigner), address(wallet));
     }
 
     // INTENT: prove the birth funding splits correctly: the first signer
     // receives exactly the stipend, the surplus stays in the treasury.
-    function test_FirstSignerFundedAtBirth() public {
+    function test_birth_fundsFirstSigner() public {
         assertEq(firstSigner.balance, STIPEND, "first signer holds exactly their stipend");
         assertEq(address(wallet).balance, 0.015 ether, "surplus stays in the treasury");
     }
 
     // INTENT: prove the registry refuses birth when the funding cannot
     // cover the first stipend — no wallet may start unable to pay.
-    function test_UnderfundedBirthUnspeakable() public {
+    function test_revertIf_birth_underfunded() public {
         vm.prank(ADDR0);
         vm.expectRevert();
         registry.createWallet{value: 0.001 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
@@ -124,7 +124,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove one creator address maps to one wallet — a second
     // createWallet from the same address reverts.
-    function test_DoubleCreationRejected() public {
+    function test_revertIf_doubleCreation() public {
         vm.prank(ADDR0);
         vm.expectRevert();
         registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
@@ -136,7 +136,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove one transact() through the composed wallet seats the
     // successor and advances the index — same rotation semantics as the base.
-    function test_SignerMoves() public {
+    function test_transact_seatsSuccessor() public {
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
@@ -146,7 +146,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove two successive rotations move the seat twice and the
     // index reads 2 — the lineage walk works end-to-end.
-    function test_RotationIncrementsIndexTwice() public {
+    function test_twoRotations_indexReadsTwo() public {
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
         vm.prank(secondSigner);
@@ -158,7 +158,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the composed wallet inherits the no-self-succession
     // rule — nextSigner == signer reverts.
-    function test_SelfSuccessionRejected() public {
+    function test_revertIf_selfSuccession() public {
         vm.prank(firstSigner);
         vm.expectRevert(SerialWallet.WrongNextSignerHDPath.selector);
         wallet.transact(VICTIM, 0, "", firstSigner);
@@ -166,7 +166,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the composed wallet authenticates on msg.sender —
     // a stranger cannot spend or rotate.
-    function test_ForeignCallerRejected() public {
+    function test_revertIf_callerNotSigner() public {
         vm.prank(trash);
         vm.expectRevert();
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -174,7 +174,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove retirement is revocation: after rotation the old
     // signer's authority is gone, even for further rotations.
-    function test_RetiredSignerRejected() public {
+    function test_revertIf_retiredSignerSpends() public {
         // King 0 rotates; his old address must lose all authority.
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -186,7 +186,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove a replayed rotation cannot be driven by anyone after
     // it fired — neither the retired key nor a stranger.
-    function test_ReplayByForeignerAfterRotationRejected() public {
+    function test_revertIf_rotationReplay() public {
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
@@ -203,7 +203,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove possession IS authentication — a nobody key cannot
     // move the seat even naming itself as successor.
-    function test_TrashRelayCannotRotate() public {
+    function test_revertIf_strangerKeyRotates() public {
         // The afternoon's design lesson, as a negative: a nobody
         // key sending the transaction cannot move the signer seat, because
         // the signer IS the caller in this design.
@@ -218,7 +218,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the successor arrives funded through the composed
     // wallet, matching the base wallet's stipend behavior.
-    function test_StipendMintsAtSuccession() public {
+    function test_transact_paysSuccessorStipend() public {
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
@@ -227,7 +227,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the underfunded-treasury rule survives composition:
     // a second succession from a dust treasury forwards the whole balance.
-    function test_StipendPartialPaymentWhenWalletPoor() public {
+    function test_dustTreasury_forwardsWholeBalance() public {
         // First succession pays the full stipend and empties the wallet.
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
@@ -244,7 +244,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove an empty treasury still completes the rotation,
     // paying no stipend and creating no funds — succession is not purchase.
-    function test_EmptyWalletPaysNothingSilently() public {
+    function test_emptyTreasury_paysNothing() public {
         // The stipend empties the treasury at the first succession;
         // a second succession from an empty wallet pays nothing.
         vm.prank(firstSigner);
@@ -260,7 +260,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the stipend dial is reachable on the composed wallet
     // by the current signer.
-    function test_SetStipendDoor() public {
+    function test_setStipend_byCurrentSigner() public {
         vm.prank(firstSigner);
         wallet.setStipend(0.02 ether);
 
@@ -269,7 +269,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the stipend dial rejects strangers on the composed
     // wallet.
-    function test_StipendDoorForeignerRejected() public {
+    function test_revertIf_setStipend_byNonSigner() public {
         vm.prank(trash);
         vm.expectRevert();
         wallet.setStipend(0.02 ether);
@@ -277,7 +277,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the stipend dial is current-seat authority only —
     // a retired key cannot resize it.
-    function test_StipendDoorRetiredKeyRejected() public {
+    function test_revertIf_setStipend_byRetiredSigner() public {
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
@@ -292,7 +292,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the all-or-nothing rule: a rejecting destination
     // reverts the whole succession — seat, index, and stipend all rewind.
-    function test_FailedCallRevertsEverything() public {
+    function test_failedInnerCall_revertsEverything() public {
         Recipient bomb = new Recipient();
         uint256 indexBefore = wallet.hdPathIndex();
 
@@ -307,7 +307,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove transact() can drive a real external contract with
     // calldata and value, and still complete the rotation.
-    function test_SuccessfulCallToExternalContract() public {
+    function test_transact_callsExternalContract() public {
         Recipient recipient = new Recipient();
         vm.deal(address(wallet), 0.05 ether); // treasury covers stipend + payment
 
@@ -325,7 +325,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the treasury accepts plain ETH from anyone via
     // receive() — funding is permissionless by design.
-    function test_AnyoneCanFund() public {
+    function test_receive_acceptsAnyFunder() public {
         vm.deal(trash, 0.01 ether);
         vm.prank(trash);
         (bool ok, ) = address(wallet).call{value: 0.01 ether}("");
@@ -335,7 +335,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove transact() is payable — a sweep can ride the
     // succession call and lands in the treasury, not with the spender.
-    function test_SpendCarriesValueIntoTreasury() public {
+    function test_payableTransact_valueLandsInTreasury() public {
         // transact() is payable: a sweep can ride the succession call.
         vm.deal(firstSigner, 0.02 ether);
         vm.prank(firstSigner);
@@ -351,7 +351,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove exit is exit: scrape() deletes the registry line,
     // not just the balance.
-    function test_ScrapeRemovesRegistryEntry() public {
+    function test_scrape_unregisters() public {
         vm.prank(firstSigner);
         wallet.scrape(VICTIM);
 
@@ -360,7 +360,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the composed wallet's exit door opens only for the
     // current signer.
-    function test_ScrapeForeignerRejected() public {
+    function test_revertIf_scrape_byNonSigner() public {
         vm.prank(trash);
         vm.expectRevert(SerialWallet.NotAllowedSigner.selector);
         wallet.scrape(VICTIM);
@@ -368,7 +368,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove exit authority dies with the seat — a retired key
     // cannot scrape.
-    function test_ScrapeRetiredKeyRejected() public {
+    function test_revertIf_scrape_byRetiredSigner() public {
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
@@ -379,7 +379,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove unregistration works after rotations — the registry
     // line is keyed to the birth address, the door to the current seat.
-    function test_RotationThenScrapeByCurrentSigner() public {
+    function test_scrape_afterRotations_byCurrentSigner() public {
         // The first signer rotates; the second scrapes. The exit door belongs to
         // whoever holds the signer seat, at any index.
         vm.prank(firstSigner);
@@ -400,7 +400,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove a zero-balance exit still unregisters — transferring
     // zero must not fail the call, and the line must still die.
-    function test_ScrapeEmptyWalletStillUnregisters() public {
+    function test_scrape_emptyWallet_stillUnregisters() public {
         // Zero-balance exit: the registry line must still die, and the
         // transfer of zero must not fail the whole call.
         vm.deal(address(wallet), 0);
@@ -414,7 +414,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove a topped-up treasury drains in full at exit —
     // funding history does not change the exit semantics.
-    function test_ScrapeToEOAAfterTopUpDrainsEverything() public {
+    function test_scrape_drainsFullTreasury() public {
         // Anyone-funded treasury: scrape must forward ALL of it,
         // regardless of who topped up or when.
         vm.deal(address(wallet), 0.5 ether);
@@ -428,7 +428,7 @@ contract SuccessionWalletTest is Test {
     // INTENT: prove exit is once-only: the registry line is gone after
     // the first scrape, and deleting a nonexistent line reverts
     // DisallowedDeletion. Recorded from observed behavior.
-    function test_ScrapeIsOnceOnly_SecondCallReverts() public {
+    function test_revertIf_scrape_twice() public {
         // A scraped wallet cannot scrape again: the first scrape
         // removed the registry line, and the second scrape's
         // removeWallet call reverts DisallowedDeletion (removing a
@@ -449,7 +449,7 @@ contract SuccessionWalletTest is Test {
     // the registry line is gone, and the old signer retains msg.sender
     // authority — the wallet is a corpse and this test names what that
     // allows (rotation of an empty shell, no stipend).
-    function test_ScrapeStateAfterExitIsDead() public {
+    function test_postExit_stateIsDead() public {
         // After scrape, the signer variables persist in storage but the
         // wallet is dead: no registry line, no funds, and the old
         // signer retains msg.sender authority (no succession happened).
@@ -475,7 +475,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the registry's delete guard: nobody but the wallet
     // contract itself can remove a line.
-    function test_RemoveWalletByStrangerRejected() public {
+    function test_revertIf_removeWallet_byStranger() public {
         vm.prank(trash);
         vm.expectRevert(SuccessionRegistry.DisallowedDeletion.selector);
         registry.removeWallet(firstSigner);
@@ -483,7 +483,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove the guard holds even against the key the line was
     // created under — only the wallet acting via scrape() may delete.
-    function test_RemoveWalletByFirstSignerHimselfRejected() public {
+    function test_revertIf_removeWallet_byRegisteredKey() public {
         // The key that IS the registry entry cannot delete it either:
         // only the wallet contract is authorized, and it acts only
         // via scrape().
@@ -498,7 +498,7 @@ contract SuccessionWalletTest is Test {
 
     // INTENT: prove per-wallet isolation: one wallet's rotation leaves
     // the other's signer and index untouched.
-    function test_TwoUsersAreIsolated() public {
+    function test_wallets_areIsolated() public {
         address secondKingdom = vm.addr(0x5EED);
         vm.prank(ADDR0);
         address payable w2 = payable(registry.createWallet{value: 0.03 ether}(secondKingdom, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
