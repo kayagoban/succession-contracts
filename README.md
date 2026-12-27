@@ -2,6 +2,8 @@
 
 Five Solidity contracts implementing the Succession protocol's on-chain
 half: an expiring-key wallet and its block-clock signature schedule.
+(A sixth file, `src/GasGuzzler.sol`, is a throwaway live-fire target, not
+part of the protocol.)
 
 **STATUS: REFERENCE IMPLEMENTATION. NOT AUDITED. NOT PRODUCTION. TESTNET ONLY.**
 
@@ -43,6 +45,18 @@ deployment seed.
 **`src/SerialWallet.sol`** *(abstract)* — the base wallet: one lineage, one
 door. Each spend rotates the signer to a fresh, device-derived successor.
 Nothing here knows how keys are deployed; a subclass supplies the derivation.
+`transact()` is **rotation-first** (Dec 26 redesign; the one-sentence law:
+nothing after the demotion can revert the demotion): checks (caller is
+signer, successor ≠ signer), then the demotion is unconditional —
+`signer = nextSigner`, `SignerIsChanged()`, `hdPathIndex++` — then the
+stipend is delivered to the successor before the cargo call, then the cargo
+runs under a gas budget of `gas() − EPILOGUE_RESERVE` (1,510: 1.5× the LOG2
+cost of the single verdict event, so no callee can starve the announcement),
+and the outcome is announced as **`TransactionIsSuccess(bool)`** (one LOG2,
+no indexed args, the verdict in the data word; the exactly-one invariant is
+tautological — one event per transact that reaches the cargo call). A
+failed cargo leaves the value in the wallet, held by the successor. Every
+attempt consumes one rotation, success or not.
 
 **`src/SuccessionWallet.sol`** — the deployable wallet, composing the
 schedule with the rotation wallet at one address, deployed through the registry.
@@ -52,7 +66,8 @@ current signer names the destination, value, calldata, and the successor.
 Authentication is possession: `msg.sender` is both the authorization and the
 rotation — one key, one spend. The signer seat moves *before* the external
 call executes, so a reentrant call from the callee meets the new signer, not
-the old one. The wallet accepts creation only from the registry, whose
+the old one; and because rotation is first, that move stands even when the
+cargo call fails. The wallet accepts creation only from the registry, whose
 address is hardcoded.
 
 **`src/SuccessionRegistry.sol`** — deploys wallets and stores one lookup:
@@ -61,13 +76,17 @@ the registry with their own address. The registry takes no owner parameter:
 the transaction itself proves who is calling, so a wallet cannot be created
 under someone else's name.
 
-A failed external call reverts the whole succession (`SpendCallFailed`): the
-signer does not move, the counter does not advance, no stipend leaks. The
-all-or-nothing rule is what keeps the wallet from demoting a key that just
-proved unable to pay for its own transmission — the tests pin it from both
-directions, including the subtle one where the external call replenishes the
-wallet mid-transaction and the stipend is paid from money that did not exist
-at entry.
+A failed external call does NOT revert the succession. The rotation is
+unconditional — receipt `status` is always 1 — and the verdict is the
+`TransactionIsSuccess(bool)` log word: `true` delivered, `false` the cargo
+failed (the value stays in the wallet, held by the successor). A receipt
+with no outcome event is a transaction that reverted before the cargo call
+(e.g. `NotAllowedSigner`). `receipt.status` is necessary but not
+sufficient. The tests pin the rotation-first semantics from both
+directions: a successful inner call announces `true`; a failed one (a
+rejecting target, a gas-burning loop) still rotates, still announces
+`false`, and the epilogue event survives a callee that burns its whole
+forwarded budget (`test_oogLoopingCallee_eventSurvives`).
 
 ## Build and test
 
@@ -85,15 +104,15 @@ Bring-up: deploy the registry once with
 forge script script/DeployRegistry.s.sol --rpc-url $RPC_URL --broadcast
 ```
 
-It prints the `REGISTRY_ADDRESS` — the front door of the system. Wallet funders
-then call `createWallet()` on it to deployment wallets, each wallet funder funding a
-specific first signer and a specific mined schedule. The script deploys
-the registry only: it creates no wallets, mints no keys, and touches no
-schedule.
+It prints the `REGISTRY_ADDRESS` — the front door of the system. Wallet
+funders then call `createWallet()` on it to deploy wallets, each funder
+funding a specific first signer and a specific mined schedule. The script
+deploys the registry only: it creates no wallets, mints no keys, and
+touches no schedule.
 
 ## The tests
 
-Five test files, 86 tests. The explanations live in the tests themselves:
+Five test files, 90 tests. The explanations live in the tests themselves:
 every test carries an `// INTENT:` comment directly above it stating what
 it proves — read the files, they are written to be read. This section is
 the map.
@@ -108,8 +127,8 @@ they run on.
 | File | Tests | What it pins |
 |---|---|---|
 | `test/SerialSigner.t.sol` | 25 | the verification protocol: window math, digest binding, inclusion proofs, the leaf-window wedge, replay death, canonical root construction |
-| `test/SerialWallet.t.sol` | 19 | the base wallet's rotation mechanics: seats, stipends, all-or-nothing failure, refuel-during-transact, the registry-free exit |
-| `test/SuccessionWallet.t.sol` | 36 | the composed wallet and its registry: deployment, rotation, stipend, loud failure, funding, exit and unregistration, authority guards, isolation |
+| `test/SerialWallet.t.sol` | 23 | the base wallet's rotation mechanics: seats, stipends, rotation-first failure (the verdict announced either way), the 1,510 epilogue reserve against a gas-burning callee, refuel-during-transact, the registry-free exit |
+| `test/SuccessionWallet.t.sol` | 36 | the composed wallet and its registry: deployment, rotation, stipend, failed inner call rotates and announces, funding, exit and unregistration, authority guards, isolation |
 | `test/SerialSignerFuzz.t.sol` | 4 | property-based tests over the proof algebra (below) |
 | `test/GasAB.t.sol` | 2 | differential equivalence: the production wallet against an independent baseline clone, driven through the same script (history: the file began as an ERC-1271 gas A/B; the ≈0 per-tx verdict and the 300k out-of-gas trace are recorded in its header) |
 
@@ -151,6 +170,10 @@ each of these properties would have caught them automatically.
   finds the `test*` contract in `script/` only when pointed at it), and
   paste the logged triple into the fixture file. It is a calculator, not
   a net, so it does not run in the default suite.
+- `src/GasGuzzler.sol` — a throwaway live-fire target (deployed on Sepolia,
+  `0x79DBA4…91fB`), not part of the suite: it loops on `gasleft()` until the
+  forwarded budget is gone, which is the live proof that the 1,510 reserve
+  lets `TransactionIsSuccess(false)` escape a callee that burns everything.
 
 Supporting cast (imported by the nets): `test/Recipient.sol` (a target
 contract that accepts or rejects calls), `test/Refueler.sol` (bounces ETH
