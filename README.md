@@ -2,8 +2,6 @@
 
 Five Solidity contracts implementing the Succession protocol's on-chain
 half: an expiring-key wallet and its block-clock signature schedule.
-(A sixth file, `src/GasGuzzler.sol`, is a throwaway live-fire target, not
-part of the protocol.)
 
 **STATUS: REFERENCE IMPLEMENTATION. NOT AUDITED. NOT PRODUCTION. TESTNET ONLY.**
 
@@ -170,10 +168,6 @@ each of these properties would have caught them automatically.
   finds the `test*` contract in `script/` only when pointed at it), and
   paste the logged triple into the fixture file. It is a calculator, not
   a net, so it does not run in the default suite.
-- `src/GasGuzzler.sol` — a throwaway live-fire target (deployed on Sepolia,
-  `0x79DBA4…91fB`), not part of the suite: it loops on `gasleft()` until the
-  forwarded budget is gone, which is the live proof that the 1,510 reserve
-  lets `TransactionIsSuccess(false)` escape a callee that burns everything.
 
 Supporting cast (imported by the nets): `test/Recipient.sol` (a target
 contract that accepts or rejects calls), `test/Refueler.sol` (bounces ETH
