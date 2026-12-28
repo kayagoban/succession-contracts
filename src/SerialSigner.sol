@@ -69,7 +69,7 @@ abstract contract SerialSigner {
     /// @notice Signature validity span: how many blocks one schedule
     ///         key's signature remains usable, counted from its window's
     ///         opening height. A longer window relaxes dapp timing pressure.
-    ///         Announced parameter, no blessed value.
+    ///         Announced parameter, no canonical value.
     uint64 public immutable validityWindow;
     /// @notice The message-height ceiling: how many blocks ahead of the
     ///         current block a signed message may name its height.

@@ -5,7 +5,7 @@ import {Test, console2} from "forge-std/Test.sol";
 import {RootCalcFixture} from "./RootCalcFixture.sol";
 
 /// One-shot fixture calculator: prints the schedule root for the mined
-/// integration fixture (8 addresses, blessed message lane). Run with
+/// integration fixture (8 addresses, message lane). Run with
 ///   forge test --match-contract FixtureRootCalc -vv
 /// Copy the logged triple into the fixture file. Not part of the net.
 contract FixtureRootCalcTest is Test {

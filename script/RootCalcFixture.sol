@@ -5,8 +5,8 @@ import {Test, console2} from "forge-std/Test.sol";
 import {SerialRootBuilder} from "../src/SerialRootBuilder.sol";
 
 /// Fixture calculator for the integration-test schedule: the contract's
-/// own computeRoot folds the mined fixture addresses (blessed message
-/// lane, mnemonic-derived) into the single vanilla root.
+/// own computeRoot folds the mined fixture addresses (message lane,
+/// mnemonic-derived) into the single root.
 /// Run with  forge test --match-contract FixtureRootCalc -vv
 /// and paste the logged root into the fixture file. Not part of the net.
 contract RootCalcFixture is SerialRootBuilder, Test {

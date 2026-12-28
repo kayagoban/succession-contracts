@@ -35,8 +35,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
                                // its height (blocks)
     ) payable SerialWallet(firstSigner, stipend_)
         SerialSigner(
-            uint64(block.number), // deployHeight: deployment IS window 0's
-                                  // opening (settled ruling)
+            uint64(block.number), // deployHeight: deployment is window 0's opening
             validityWindow_,
             scheduleRoot_,
             maxHeightAhead_
