@@ -10,17 +10,16 @@ import {SerialWitness} from "./SerialWitness.sol";
   Protocol tests for the SerialSigner abstract contract — the vessel is
   the bare skeleton: one abstract inheritance, one reachability shim.
 
-  THE VANILLA TREE (the MMR is retired, Dec 28 2026):
+  THE TREE:
     leaf hash   = keccak256( keccak256( abi.encode(["address"], [addr]) ) )
     branch hash = keccak256( concat( sorted(a, b) ) )
     root        = the single top hash of the fixed-order level fold
+
   A schedule's width is a power of two; the blob's leafIndex is 0-based.
 
-  Strategy: build a real vanilla tree of message keys in Solidity (the
-  SerialWitness, the oracle), deploy the skeleton against it, then test
-  every method's contract — including the assassins. Wiring tests (who
-  may graft, how transactAndGraft orders effects) live in the
-  SuccessionWallet suite, NOT here.
+  Strategy: build a tree of message keys with SerialWitness (the oracle),
+  deploy the skeleton against it, then test every method's contract —
+  including the assassins. Wiring tests live in the SuccessionWallet suite.
 */
 
 contract SerialSignerSkeleton is SerialSigner, SerialRootBuilder {
@@ -249,7 +248,7 @@ contract SerialSignerTest is Test {
     // --- canonicality: what the ERC states as consensus ---
 
     function test_order_is_load_bearing() public {
-        // the same addresses folded in scrambled order must give a
+        // the same addresses folded in a different block order must give a
         // different root — leaves fold in schedule order.
         address[] memory ordered = new address[](8);
         address[] memory scrambled = new address[](8);
@@ -257,9 +256,9 @@ contract SerialSignerTest is Test {
             ordered[i] = address(uint160(uint256(keccak256(abi.encode("order-key", i)))));
             scrambled[i] = ordered[i];
         }
-        // NOTE: the branch hash is commutative (sorted pair), so swapping
-        // two siblings inside one pair does NOT change the root. The order
-        // that is load-bearing is BETWEEN blocks: swap leaves 0 and 2.
+        // The branch hash is commutative, so swapping two siblings inside
+        // one pair does not change the root; order is load-bearing between
+        // blocks. Swap leaves 0 and 2.
         (scrambled[0], scrambled[2]) = (scrambled[2], scrambled[0]);
         SerialRootBuilder b = new SerialRootBuilder();
         bytes32 rootOrdered = b.computeRoot(_hashLeaves(ordered));
@@ -268,9 +267,9 @@ contract SerialSignerTest is Test {
     }
 
     function test_leaf_packing_is_load_bearing() public pure {
-        // the leaf hash is the DOUBLE keccak of abi.encode(address). A
-        // builder using one keccak (or encodePacked's 20 bytes) hashes
-        // differently and cannot match the contract's leaf.
+        // the leaf hash is the DOUBLE keccak of abi.encode(address); a
+        // builder using one keccak, or encodePacked's 20 bytes, cannot
+        // match the contract's leaf.
         address a = address(0x1234);
         bytes32 right = keccak256(abi.encodePacked(keccak256(abi.encode(a))));
         bytes32 wrongSingle = keccak256(abi.encode(a));
@@ -329,7 +328,7 @@ contract SerialSignerTest is Test {
     // Large-scale build: offline, gas-free
     // ------------------------------------------------------------------
 
-    uint256 constant BIG_N = 1024; // a power of two (the ruling)
+    uint256 constant BIG_N = 1024; // a power of two
     uint64 constant BIG_PROVE_WINDOW = 256;
 
     function test_large_scale_offline_build_and_validate() public {

@@ -2,17 +2,16 @@
 pragma solidity ^0.8.24;
 
 // ============================================================================
-// Property-based fuzz suite for the vanilla Merkle proof algebra AS WE USE
-// IT — the round-trip, mutate-one-bit-must-reject, and boundary-arithmetic
+// Property-based fuzz suite for the Merkle proof algebra AS WE USE IT —
+// the round-trip, mutate-one-bit-must-reject, and boundary-arithmetic
 // properties of SerialSigner's verifier. Companion to SerialSignerTest.
 //
-// THE VANILLA TREE (the MMR is retired, Dec 28 2026):
 //   leaf hash   = keccak256( keccak256( abi.encode(["address"], [addr]) ) )
 //   branch hash = keccak256( concat( sorted(a, b) ) )
 //   root        = the single top hash of the fixed-order level fold
-// A schedule's width is a POWER OF TWO (ruling 1); its root is one value
-// (no peaks). The blob's leafIndex is 0-BASED (ruling 2): window w ↔
-// leafIndex w.
+//
+// A schedule's width is a power of two; the blob's leafIndex is 0-based
+// (window w <-> leafIndex w).
 //
 // THE PROPERTIES (each is one way a forged blob could cheat):
 //   P1 ROUND TRIP: an honestly-built blob verifies. Built with the
@@ -65,7 +64,7 @@ contract SerialSignerFuzzTest is Test {
         return a < b ? keccak256(abi.encodePacked(a, b)) : keccak256(abi.encodePacked(b, a));
     }
 
-    /// Fold a leaf-hash list to its single root (the reference fold, pure).
+    /// Fold a leaf-hash list to its single root.
     function _fold(bytes32[] memory leaves) internal pure returns (bytes32) {
         bytes32[] memory level = leaves;
         while (level.length > 1) {
@@ -129,7 +128,7 @@ contract SerialSignerFuzzTest is Test {
         });
     }
 
-    /// Re-fold a proof upward and compare to the root (the OZ verify).
+    /// Re-fold a proof upward and compare to the root.
     function _verifyProof(bytes32[] memory siblings, bytes32 root, bytes32 leaf) internal pure returns (bool) {
         bytes32 cur = leaf;
         for (uint256 i = 0; i < siblings.length; i++) cur = _nodeHash(cur, siblings[i]);

@@ -29,31 +29,27 @@ pragma solidity ^0.8.24;
   ≈50 seconds is the durable wall-clock target — ≈4 was the mainnet-12s
   reading of it, and the block-equivalent shifts with block cadence.
 
-  THE VANILLA TREE (the MMR is retired, Dec 28 2026):
+  THE TREE:
     leaf hash   = keccak256( keccak256( abi.encode(["address"], [addr]) ) )
-                  (the OZ StandardMerkleTree standardLeafHash — a DOUBLE keccak)
-    branch hash = keccak256( concat( sorted(a, b) ) )
-                  (the OZ standardNodeHash — the pair is ordered by value)
+    branch hash = keccak256( concat( sorted(a, b) ) )    (the pair is ordered by value)
     root        = the single top hash of the fixed-order level fold
-  A schedule's width is a POWER OF TWO (ruling 1); its root is one value
-  (no peaks). The blob's leaf index is 0-BASED (ruling 2): window ordinal
-  w (1-based) is leafIndex w-1.
+
+  A schedule's width is a power of two, and its root is a single value.
+  The blob's leaf index is 0-based: window w <-> leafIndex w.
 
   Verification is view-only and writes nothing, ever:
 
     index   = (block.number - deployHeight) / validityWindow   (the window asked for)
     leaf    = keccak256(keccak256(abi.encode(serialKey)))
     valid   = MerkleProof.verify(siblings, serialRoot, leaf)
-              AND blob.leafIndex == windowOf(blob.height) - 1
-              AND blob.leafIndex < width   (width rides the blob, self-checked
-              by the root)
+              AND blob.leafIndex == windowOf(blob.height)
+              AND blob.leafIndex < blob.width   (the width is a power of two)
 
   The height travels inside the signed digest, so a blob stolen from
   block N cannot be replayed at block N+k (replay dead by physics).
 
-  Root renewal rides grafting: transactWithGraftedRoot installs the new
-  root (a freshly mined schedule, re-mined whole — there is no incremental
-  path, ruling 4; a longer schedule is replaced, never extended).
+  Root renewal rides grafting: transactWithGraftedRoot installs a freshly
+  mined schedule's root. A longer schedule is re-mined whole, never extended.
 
   Identity-not-authority: these signatures attest identity only. Spending
   authority lives exclusively in transact() under the succession schedule.
@@ -89,8 +85,7 @@ abstract contract SerialSigner {
     ///         key address (the double-keccak leaf hash).
     bytes32 public serialRoot;
     /// @notice Leaf-count of the tree the inscribed root commits to.
-    ///         A power of two (ruling 1). Rides the blob, and the proof is
-    ///         checked against the root, so the width is self-checking.
+    ///         A power of two.
     uint256 public scheduleWidth;
 
     error ZeroValidityWindow();
@@ -212,12 +207,11 @@ abstract contract SerialSigner {
         // current height forever. The window binding is what makes a
         // recovered key's life end with its window.
         //
-        // windowOf is 0-BASED (window 0 opens at deployHeight), and the
-        // blob's leafIndex is 0-BASED too (ruling 2): the two numbers are
-        // the same integer. window w ↔ leafIndex w.
+        // windowOf is 0-based (window 0 opens at deployHeight) and the
+        // blob's leafIndex is 0-based: the two numbers are the same integer.
         if (blob.leafIndex != uint256(windowOf(blob.height))) revert BadBlobFormat();
 
-        // The width must be a power of two (ruling 1) and the index inside it.
+        // The width must be a power of two, and the index inside it.
         if (blob.width == 0 || (blob.width & (blob.width - 1)) != 0) revert BadBlobFormat();
         if (blob.leafIndex >= blob.width) revert BadBlobFormat();
 

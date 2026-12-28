@@ -4,21 +4,16 @@ pragma solidity ^0.8.24;
 /**
  * SerialRootBuilder — the schedule tree's reference fold.
  *
- * THE VANILLA MERKLE TREE (the MMR is retired, Dec 28 2026):
  *   leaf hash   = keccak256( keccak256( abi.encode(["address"], [addr]) ) )
- *                 (the OZ StandardMerkleTree standardLeafHash — a DOUBLE keccak)
- *   branch hash = keccak256( concat( sorted(a, b) ) )
- *                 (the OZ standardNodeHash — the pair is ordered by value)
+ *   branch hash = keccak256( concat( sorted(a, b) ) )    (the pair is ordered by value)
  *   root        = the single top hash of the fixed-order level-by-level fold
  *
- * A schedule's width is a POWER OF TWO (ruling 1): the tree is perfect, the
- * fold is one fixed-order pass, and a width that is not a power of two is
- * refused. There is no width 0 (ruling 3: a wallet cannot be deployed
- * without a functioning serial root) and no incremental path (ruling 4: a
- * schedule is mined whole; a longer one is re-mined and replaced).
+ * A schedule's width is a power of two: the tree is perfect and the fold is
+ * one fixed-order pass. Width 0 is refused, and a schedule is always folded
+ * whole — a longer one is re-mined and replaced, never extended.
  *
- * Verification is OZ `MerkleProof.verify(siblings, root, leaf)` — the leaf
- * is the double-keccak hash of the address.
+ * Verification is OZ `MerkleProof.verify(siblings, root, leaf)`, where the
+ * leaf is the double-keccak hash of the address.
  */
 contract SerialRootBuilder {
     /// @notice Reference root construction: fold a schedule's leaf hashes
@@ -26,15 +21,12 @@ contract SerialRootBuilder {
     ///         order) into the single root. Pure; callable by anyone; no
     ///         storage read or write.
     ///
-    /// This is the ONE implementation of schedule-tree folding. The plugin
-    /// uses it off-chain (eth_call, zero gas) for deployment and renewal,
-    /// and independent implementers reproduce THIS function's output
-    /// bit-for-bit — the off-chain builder's correctness is checked against
-    /// it, never trusted apart from it.
+    /// This is the ONE implementation of schedule-tree folding: off-chain
+    /// callers (eth_call, zero gas) and independent implementers reproduce
+    /// this function's output bit-for-bit.
     ///
-    /// The leaf hashes are passed IN already hashed (the recipe lives in the
-    /// off-chain merkle/tree.js, pinned by the spike vectors) so the
-    /// fold here is purely the branch hash and the fixed-order pairing.
+    /// The leaf hashes are passed IN already hashed, so the fold here is
+    /// purely the branch hash and the fixed-order pairing.
     function computeRoot(
         bytes32[] memory leafHashes
     ) public pure returns (bytes32 root) {
@@ -61,21 +53,18 @@ contract SerialRootBuilder {
     }
 
     // ------------------------------------------------------------------------
-    // THE SPOT-CHECK (view-only — the "show them how"): check a mined
-    // artifact WITHOUT trusting the miner. The miner claims: "these
-    // addresses are the leaves of my xpub". On-chain we cannot derive
-    // BIP-32 — but we can do the CHEAP half of the check: re-fold the
-    // claimed leaves and compare roots. Cryptographic membership is thus
-    // verified; only the HD linkage (xpub -> leaf i) stays the miner's
-    // word — which is why the off-chain helper pairs it with a
-    // verifyParentNode cross-check on the first N leaves against the device.
+    // THE SPOT-CHECK (view-only): check a mined artifact without trusting
+    // the miner. The chain cannot derive BIP-32, but it can re-fold the
+    // claimed leaves and compare roots — membership is verified; the HD
+    // linkage (xpub -> leaf i) stays the miner's word, which the off-chain
+    // helper pairs with a verifyParentNode cross-check on the device.
     // ------------------------------------------------------------------------
     function verifyMinedArtifact(
         bytes32 claimedRoot,
         uint256 claimedWidth,
         address[] calldata claimedLeaves
     ) external pure returns (bool) {
-        if (claimedLeaves.length == 0) return false; // no width 0 (ruling 3)
+        if (claimedLeaves.length == 0) return false;
         if (claimedLeaves.length != claimedWidth) return false;
 
         bytes32[] memory leafHashes = new bytes32[](claimedLeaves.length);
