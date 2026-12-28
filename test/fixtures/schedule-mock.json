@@ -1,22 +1,45 @@
 {
-  "_comment": "Integration-test schedule fixture. Mined once (Dec 18 2026) from the mock ceremony mnemonic at the BLESSED message lane m/44'/60'/23571113'/0/<i> — disposable testnet material under the mock-mnemonic ruling (treasury keys stay env-only). Root triple computed by the contract's own SerialRootBuilder.computeRoot (test/FixtureRootCalc.t.sol, not part of the net). Consumers: ceremony.py, integration_refuel.py, integration_sovereign_exit.py — read this file; never re-mine per run.",
+  "_comment": "Integration-test schedule fixture. Mined once (Dec 18 2026) from the mock ceremony mnemonic at the BLESSED message lane m/44'/60'/23571113'/0/<i> \u2014 disposable testnet material under the mock-mnemonic ruling (treasury keys stay env-only). Root triple computed by the contract's own SerialRootBuilder.computeRoot (test/FixtureRootCalc.t.sol, not part of the net). Consumers: ceremony.py, integration_refuel.py, integration_sovereign_exit.py \u2014 read this file; never re-mine per run.",
   "lane": "m/44'/60'/23571113'/0/",
   "mnemonic_source": "plugin/src/mock-device.js MOCK_MNEMONIC",
   "count": 8,
   "addresses": [
-    ["0", "0x92dC076fD7de702324e7b952DEe6C421d96aa150"],
-    ["1", "0x54bc7b5aFcc6175D11D61c02482f42691427E570"],
-    ["2", "0x13aDeA3ad302C8bd6472b2b3dfDbA338941Ca254"],
-    ["3", "0xA060E7763Fa8cd1F1187CE85f78F1dDcC936F73b"],
-    ["4", "0xd0E1F148f5a175483B33b2A63913e5140da13613"],
-    ["5", "0x27B18c995F601f235CCECeeCF864BcC73caeF331"],
-    ["6", "0xcDb9010d2cb065284c3e537932A4cA69a33743b4"],
-    ["7", "0xd36E77eBEb4fC54aB3a5871d8F8e5041E9801755"]
+    [
+      "0",
+      "0x92dC076fD7de702324e7b952DEe6C421d96aa150"
+    ],
+    [
+      "1",
+      "0x54bc7b5aFcc6175D11D61c02482f42691427E570"
+    ],
+    [
+      "2",
+      "0x13aDeA3ad302C8bd6472b2b3dfDbA338941Ca254"
+    ],
+    [
+      "3",
+      "0xA060E7763Fa8cd1F1187CE85f78F1dDcC936F73b"
+    ],
+    [
+      "4",
+      "0xd0E1F148f5a175483B33b2A63913e5140da13613"
+    ],
+    [
+      "5",
+      "0x27B18c995F601f235CCECeeCF864BcC73caeF331"
+    ],
+    [
+      "6",
+      "0xcDb9010d2cb065284c3e537932A4cA69a33743b4"
+    ],
+    [
+      "7",
+      "0xd36E77eBEb4fC54aB3a5871d8F8e5041E9801755"
+    ]
   ],
-  "root": "0x2237a29141653594161c93004abc47c08f4a5d55a33feb89d8f970832bcdcce3",
+  "root": "0x4579538c6dd0d19ff2d9bd9eb778ef68adb80c51bd964205e323dedb83a71227",
   "width": 8,
-  "peaks": ["0xde9a1da6f8ae7634e32a4579cceeb2b76e5d8c272a89558925708f0df6f7c004"],
   "validity_window": 100,
   "max_height_ahead": 1000,
-  "_note_defaults": "validityWindow/maxHeightAhead chosen for integration pacing: window 100 blocks ≈ one window per few anvil batches; ceiling 1000 blocks is roomy for ceremony message tests, and tightening the ceiling is its own staged step."
+  "_note_defaults": "validityWindow/maxHeightAhead chosen for integration pacing: window 100 blocks \u2248 one window per few anvil batches; ceiling 1000 blocks is roomy for ceremony message tests, and tightening the ceiling is its own staged step."
 }

@@ -29,7 +29,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
                                // (chosen per chain so the window holds
                                // the same wall-clock seconds everywhere)
         uint256 scheduleWidth_,// leaf-count of the mined schedule tree
-        bytes32 scheduleRoot_, // MMR root over the whole mined schedule
+        bytes32 scheduleRoot_, // vanilla Merkle root over the whole mined schedule
         uint64 maxHeightAhead_ // initial ceiling: how far ahead of
                                // the current block a message may name
                                // its height (blocks)
@@ -82,7 +82,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
     /// @param data        payment calldata (as transact)
     /// @param nextSigner the fresh signer heir (as transact)
     /// @param scheduleWidth_ leaf-count of the after-graft tree
-    /// @param serialRoot_     the after-graft MMR root
+    /// @param serialRoot_     the after-graft vanilla Merkle root
     function transactWithGraftedRoot(
         address to,
         uint256 value,

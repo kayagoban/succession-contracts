@@ -6,9 +6,9 @@ import {SerialRootBuilder} from "../src/SerialRootBuilder.sol";
 
 /// Fixture calculator for the integration-test schedule: the contract's
 /// own computeRoot folds the mined fixture addresses (blessed message
-/// lane, mnemonic-derived) into (root, width, peaks). Run with
-///   forge test --match-contract FixtureRootCalcTest -vv
-/// and paste the logged triple into the fixture file. Not part of the net.
+/// lane, mnemonic-derived) into the single vanilla root.
+/// Run with  forge test --match-contract FixtureRootCalc -vv
+/// and paste the logged root into the fixture file. Not part of the net.
 contract RootCalcFixture is SerialRootBuilder, Test {
     function calc() public view {
         address[8] memory addrs = [
@@ -21,15 +21,13 @@ contract RootCalcFixture is SerialRootBuilder, Test {
             0xcDb9010d2cb065284c3e537932A4cA69a33743b4,
             0xd36E77eBEb4fC54aB3a5871d8F8e5041E9801755
         ];
-        address[] memory list = new address[](8);
-        for (uint256 i = 0; i < 8; i++) list[i] = addrs[i];
-        (bytes32 root, uint256 width, bytes32[] memory peaks) = this.computeRoot(bytes32(0), 0, new bytes32[](0), list);
+        bytes32[] memory leafHashes = new bytes32[](8);
+        for (uint256 i = 0; i < 8; i++) {
+            leafHashes[i] = keccak256(abi.encodePacked(keccak256(abi.encode(addrs[i]))));
+        }
+        bytes32 root = computeRoot(leafHashes);
         console2.log("ROOT");
         console2.logBytes32(root);
-        console2.log("WIDTH", width);
-        console2.log("PEAKS_COUNT", peaks.length);
-        for (uint256 i = 0; i < peaks.length; i++) {
-            console2.logBytes32(peaks[i]);
-        }
+        console2.log("WIDTH", uint256(8));
     }
 }
