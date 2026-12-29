@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from actors import Actors, GENESIS_FUNDER
 from rig import Rig, rpc_from_argv
-from common import (calldata, load_schedule, expect_revert, ZERO)
+from common import (calldata, load_schedule, expect_revert_with, ZERO)
 from schedule import build_schedule, proof_for
 
 # the mock message-lane mnemonic the schedule fixture was mined from
@@ -44,6 +44,9 @@ MOCK_MNEMONIC = ("phrase add glad truly deposit slogan palace defy brief coin "
                  "brush bargain call law drink jazz sun strategy harbor athlete "
                  "buyer idea indicate above")
 MESSAGE_LANE = "m/44'/60'/23571113'/0/"
+
+# the verifier's one error: every invalid blob reverts BadBlobFormat().
+BAD_BLOB = "0x71d8a7a8"   # cast sig "BadBlobFormat()"
 
 WINDOW = 3  # the window the happy-path blob signs for
 
@@ -135,13 +138,13 @@ def main():
     # --- 2. the leaf-window binding: a different window's leafIndex is refused
     rig.step("2. The leaf-window binding: wrong leafIndex is refused")
     bad = blob_tuple(height, acct.address, sig, WINDOW - 1, width, sibs)
-    expect_revert(verify_call, rig, wallet, message, bad)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, bad)
     rig.ok("wrong leafIndex rejected")
 
     # --- 3. the height is bound into the digest
     rig.step("3. Height binding: the same blob at a different height is refused")
     bad_h = blob_tuple(height + 1, acct.address, sig, WINDOW, width, sibs)
-    expect_revert(verify_call, rig, wallet, message, bad_h)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, bad_h)
     rig.ok("height-bound digest rejected the replay")
 
     # --- 4. wrong key
@@ -149,7 +152,7 @@ def main():
     foreign = Account.from_key(keccak(b"foreign"))
     fsig = sign_digest(foreign, digest(height, message))
     bad_k = blob_tuple(height, foreign.address, fsig, WINDOW, width, sibs)
-    expect_revert(verify_call, rig, wallet, message, bad_k)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, bad_k)
     rig.ok("foreign signer rejected")
 
     # --- 5. the ceiling: a height > now + maxHeightAhead is refused
@@ -169,7 +172,7 @@ def main():
     # the signer tightens the ceiling to 0: the same blob must now revert
     rig.send(actors.king0, {"to": wallet,
                             "data": calldata("setMaxHeightAhead(uint64)", "0")})
-    expect_revert(verify_call, rig, wallet, message, look_blob)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, look_blob)
     rig.ok("ceiling 0 refuses the look-ahead")
     # a height at now (inside the window, at the ceiling) still verifies
     now_sig = sign_digest(cur_acct, digest(now_h, message))
@@ -197,7 +200,7 @@ def main():
     if live_root != "0x" + new_root.hex():
         rig.fail(f"serialRoot after graft is {live_root}, expected 0x{new_root.hex()}")
     # the OLD-root blob is now dead (the root it proved against is gone)
-    expect_revert(verify_call, rig, wallet, message, now_blob)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, now_blob)
     # a blob for the NEW tree at cur_window verifies
     new_sibs = proof_for(new_leaves, cur_window)
     new_acct = Account.from_key(HDPath(MESSAGE_LANE + str(idx_of(addrs, shuffled[cur_window]))).derive(seed))
@@ -211,7 +214,7 @@ def main():
     rig.step("7. Stale window: the blob dies after its window closes")
     stale_height = deploy_height + (WINDOW + 5) * validity_window + 1
     rig.mine_to(stale_height)
-    expect_revert(verify_call, rig, wallet, message, new_blob)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, new_blob)
     rig.ok("stale-window blob rejected after its window closed")
 
     # --- 8. window arithmetic

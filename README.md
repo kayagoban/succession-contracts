@@ -126,7 +126,7 @@ It boots a fresh anvil, runs `forge test`, then every scenario:
 
 | File | Story |
 |---|---|
-| `test/integration/ceremony.py` | the money-lane story: registry → birth → rotation → guards → value delivery → receive() → poor-wallet → failed cargo (rotation-first: the succession stands, `TransactionIsSuccess(false)`) → scrape → rebirth guards → registry guards → isolation |
+| `test/integration/ceremony.py` | the money-lane story: registry → birth → rotation → guards (each asserts its custom error) → value delivery → receive() → poor-wallet → failed cargo (rotation-first: the succession stands, `TransactionIsSuccess(false)`) → success (`true`) → out-of-gas callee (the epilogue survives, `false`) → stipend poverty (an empty wallet still rotates; the next succession is the poor one) → scrape → rebirth guards → registry guards → isolation |
 | `test/integration/refuel.py` | refuel-during-transact: an empty wallet, a funded signer, a Refueler target that bounces the cargo back mid-tx |
 | `test/integration/sovereign_exit.py` | the registry-free `SerialWallet` exit: scrape to a destination, repeatable, foreign scrape refused |
 | `test/integration/coronation.py` | the `SignerIsChanged()` announcement: exactly one per rotation, and the `eth_getLogs` watcher read finds them |

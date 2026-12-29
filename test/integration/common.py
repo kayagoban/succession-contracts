@@ -60,6 +60,20 @@ def expect_revert(fn, *args, **kwargs):
     raise AssertionError("call succeeded where a revert was required")
 
 
+def expect_revert_with(selector: str, fn, *args, **kwargs):
+    """expect_revert, and prove the revert is the intended one.
+
+    selector: 4-byte selector as 0x-prefixed hex (cast sig "NotAllowedSigner()").
+    The error surface of a guard is part of its contract; a revert for any
+    other reason (an out-of-gas, a different guard) must not pass.
+    """
+    msg = expect_revert(fn, *args, **kwargs)
+    if selector.lower().removeprefix("0x") not in msg.lower():
+        raise AssertionError(
+            f"revert was not the intended error {selector}: {msg}")
+    return msg
+
+
 def deploy_registry(rig, deployer):
     """Deploy the SuccessionRegistry; returns its address."""
     return rig.deploy("src/SuccessionRegistry.sol", "SuccessionRegistry", deployer)

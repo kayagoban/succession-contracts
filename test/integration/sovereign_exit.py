@@ -18,10 +18,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from actors import Actors, GENESIS_FUNDER
 from rig import Rig, rpc_from_argv
-from common import (STIPEND, calldata, expect_revert, transact,
+from common import (STIPEND, calldata, expect_revert_with, transact,
                     signer_of, index_of)
 
 DEST = "0x000000000000000000000000000000000000dEaD"
+
+# the scrape guard's error selector (cast sig "NotAllowedSigner()")
+NOT_ALLOWED = "0xa48ee854"
 
 
 def main():
@@ -80,9 +83,9 @@ def main():
         rig.fail(f"second scrape failed (wallet holds {rig.balance_of(wallet)})")
     rig.ok("second exit drained the new balance — repeatable, as designed")
 
-    rig.step("Foreign scrape rejected by the crown guard")
-    expect_revert(rig.send, actors.stranger,
-                  {"to": wallet, "data": calldata("scrape(address)", DEST)})
+    rig.step("Foreign scrape rejected by the crown guard (NotAllowedSigner)")
+    expect_revert_with(NOT_ALLOWED, rig.send, actors.stranger,
+                       {"to": wallet, "data": calldata("scrape(address)", DEST)})
     rig.ok("reverted NotAllowedSigner as designed")
 
     print()

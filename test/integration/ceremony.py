@@ -1,16 +1,30 @@
 #!/usr/bin/env python3
 """The localnet ceremony — the money-lane story end to end, one run.
 
+The rule that shapes every step: transact() is built to always succeed —
+the only way it reverts is its own guard (an unauthorized caller, a
+self-succession). A failed cargo does NOT revert it; the verdict is the
+TransactionIsSuccess(bool) event — the event is the record of success or
+failure. (A stipend too poor to pay never reverts either: the wallet pays
+what it has — possibly zero — and the NEXT succession is the one that
+fails, because the successor is badly funded.)
+
 Choreography (each function = one observed behavior, same order as the unit
 suites):
 
   boot -> fund -> deploy registry -> birth -> [birth receipts, stipend,
-  underfunded, double-creation] -> rotate -> [guards: retired, self, foreign]
-  -> pay EOA -> receive() -> poor-wallet -> loud failure (rotation-first:
-  cargo fails, succession stands and the verdict is the TransactionIsSuccess
-  log word) -> scrape -> rebirth+scrape guards -> registry guards -> isolation
-  of a second kingdom
+  underfunded (UnderFundedWallet), double-creation (registry guard)]
+  -> rotate -> [guards: retired (NotAllowedSigner), self
+  (WrongNextSignerHDPath), foreign (NotAllowedSigner)] -> pay EOA ->
+  receive() -> poor-wallet forward -> loud failure (rotation-first: cargo
+  fails, succession stands, verdict false) -> success (verdict true) ->
+  out-of-gas callee (epilogue survives, verdict false) -> stipend poverty
+  (empty wallet still rotates; the next succession is the poor one) ->
+  scrape -> rebirth+scrape guards -> registry guards -> isolation of a
+  second kingdom
 
+Every deny step asserts the intended custom error, not just some revert
+(expect_revert_with: a revert for any other reason must not pass).
 Every step prints OK or exits nonzero. Run against a booted anvil (the
 run.sh does that). Uses its own deterministic actors (test/integration/actors).
 """
@@ -25,8 +39,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from actors import Actors, GENESIS_FUNDER
 from rig import Rig, rpc_from_argv
 from common import (ZERO, STIPEND, BIRTH_VALUE, FUNDING, calldata, load_schedule,
-                    expect_revert, deploy_registry, birth_wallet, transact, topic,
-                    signer_of, index_of)
+                    expect_revert_with, deploy_registry, birth_wallet,
+                    transact, topic, signer_of, index_of)
+
+
+# the wallet's guard error selectors (cast sig) — a revert's surface is part of
+# the guard: a revert for any other reason must not pass the deny steps.
+NOT_ALLOWED = "0xa48ee854"     # NotAllowedSigner()
+WRONG_NEXT = "0x08c0252c"      # WrongNextSignerHDPath()
+UNDERFUNDED = "0xfb95a90a"     # UnderFundedWallet()
+ALREADY_EXISTS = "0x789a109e"  # WalletAlreadyExists(address)
+DISALLOWED_DEL = "0x6fe3b096"  # DisallowedDeletion()
 
 
 class Kingdom:
@@ -84,9 +107,9 @@ def check_birth_receipts(rig, actors, k):
 
 
 def reject_underfunded_birth(rig, actors, k):
-    rig.step("Underfunded birth is rejected")
+    rig.step("Underfunded birth is rejected (UnderFundedWallet)")
     (root, width, vw, ahead, _) = load_schedule()
-    expect_revert(
+    expect_revert_with(UNDERFUNDED, 
         rig.send, actors.courier, {
             "to": k.registry,
             "data": calldata("createWallet(address,uint256,uint64,uint256,bytes32,uint64)",
@@ -98,9 +121,9 @@ def reject_underfunded_birth(rig, actors, k):
 
 
 def reject_double_creation(rig, actors, k):
-    rig.step("Double creation is rejected")
+    rig.step("Double creation is rejected (WalletAlreadyExists)")
     (root, width, vw, ahead, _) = load_schedule()
-    expect_revert(
+    expect_revert_with(ALREADY_EXISTS,
         rig.send, actors.courier, {
             "to": k.registry,
             "data": calldata("createWallet(address,uint256,uint64,uint256,bytes32,uint64)",
@@ -127,21 +150,24 @@ def rotate_king0_to_king1(rig, actors, k):
 
 
 def reject_retired_crown(rig, actors, k):
-    rig.step("Retired crown is rejected")
-    expect_revert(transact, rig, actors.king0, k.wallet, ZERO, 0, None, actors.king1)
-    rig.ok("reverted as designed")
+    rig.step("Retired crown is rejected (NotAllowedSigner)")
+    expect_revert_with(NOT_ALLOWED, transact, rig, actors.king0, k.wallet,
+                       ZERO, 0, None, actors.king1)
+    rig.ok("reverted NotAllowedSigner as designed")
 
 
 def reject_self_succession(rig, actors, k):
-    rig.step("Self-succession is rejected")
-    expect_revert(transact, rig, actors.king1, k.wallet, ZERO, 0, None, actors.king1)
-    rig.ok("reverted as designed")
+    rig.step("Self-succession is rejected (WrongNextSignerHDPath)")
+    expect_revert_with(WRONG_NEXT, transact, rig, actors.king1, k.wallet,
+                       ZERO, 0, None, actors.king1)
+    rig.ok("reverted WrongNextSignerHDPath as designed")
 
 
 def reject_foreign_caller(rig, actors, k):
-    rig.step("Foreign caller is rejected")
-    expect_revert(transact, rig, actors.stranger, k.wallet, ZERO, 0, None, actors.king0)
-    rig.ok("reverted as designed")
+    rig.step("Foreign caller is rejected (NotAllowedSigner)")
+    expect_revert_with(NOT_ALLOWED, transact, rig, actors.stranger, k.wallet,
+                       ZERO, 0, None, actors.king0)
+    rig.ok("reverted NotAllowedSigner as designed")
 
 
 def pay_eoa_from_treasury(rig, actors, k):
@@ -178,7 +204,28 @@ def poor_wallet_forwards_whole_balance(rig, actors, k):
     k3_recv = rig.delta(actors.king3)
     if k3_recv != walbal:
         rig.fail(f"poor-wallet forward: successor received {k3_recv}, expected {walbal}")
-    rig.ok(f"successor received the whole balance {walbal}")
+    # restore the ceremony's stipend: this step raised it above the treasury
+    # to exercise the whole-balance forward; the steps that follow expect
+    # the standard STIPEND again. The crown (king3) does the reset.
+    rig.send(actors.king3, {"to": k.wallet,
+                            "data": calldata("setStipend(uint256)", str(STIPEND))})
+    rig.ok(f"successor received the whole balance {walbal}; stipend reset to {STIPEND}")
+
+
+def _verdict(receipt, wallet):
+    """The TransactionIsSuccess(bool) data word on a receipt, or None."""
+    topic_h = topic("TransactionIsSuccess(bool)").lower()
+    for lg in receipt.logs:
+        if lg["address"].lower() != wallet.lower() or not lg["topics"]:
+            continue
+        t0 = lg["topics"][0]
+        t0_hex = ("0x" + t0.hex().removeprefix("0x")).lower() \
+            if isinstance(t0, (bytes, bytearray)) else str(t0).lower()
+        if t0_hex == topic_h:
+            data = lg["data"]
+            return int.from_bytes(data, "big") if isinstance(data, (bytes, bytearray)) \
+                else int(str(data), 16)
+    return None
 
 
 def loud_failure_rotates_and_announces(rig, actors, k):
@@ -186,6 +233,10 @@ def loud_failure_rotates_and_announces(rig, actors, k):
 
     The verdict is the TransactionIsSuccess(bool) log word: false for a
     failed cargo, and the signer still moved and the stipend still paid.
+    The event IS the record of success or failure in transact(): the
+    receipt always has status 1, because transact() reverts only on its
+    own guards (wrong caller, self-succession) — the cargo's outcome is
+    carried by the event, never by the receipt.
     """
     rig.step("Loud failure: failed cargo still rotates, announces TransactionIsSuccess(false)")
     recipient = rig.deploy("test/Recipient.sol", "Recipient", actors.courier)
@@ -201,25 +252,149 @@ def loud_failure_rotates_and_announces(rig, actors, k):
         rig.fail(f"index did not advance on a failed cargo ({before_index} -> {after_index})")
     if rcpt.status != 1:
         rig.fail("the transact reverted; rotation-first says it must stand")
-    # the verdict log word: TransactionIsSuccess(false) — the event carries
-    # no indexed args; the data is the ABI-encoded bool (0 = false).
-    topic_h = topic("TransactionIsSuccess(bool)").lower()
-    verdict = None
-    for lg in rcpt.logs:
-        if lg["address"].lower() != k.wallet.lower() or not lg["topics"]:
-            continue
-        t0 = lg["topics"][0]
-        t0_hex = ("0x" + t0.hex().removeprefix("0x")).lower() if isinstance(t0, (bytes, bytearray)) else str(t0).lower()
-        if t0_hex == topic_h:
-            data = lg["data"]
-            verdict = int.from_bytes(data, "big") if isinstance(data, (bytes, bytearray)) else int(str(data), 16)
-            break
-    if verdict is None:
-        rig.fail("no TransactionIsSuccess log on the failed-cargo receipt")
-    if verdict != 0:
-        rig.fail(f"TransactionIsSuccess verdict is {verdict}, expected false (0)")
+    if _verdict(rcpt, k.wallet) != 0:
+        rig.fail(f"TransactionIsSuccess verdict is {_verdict(rcpt, k.wallet)}, expected false (0)")
     rig.ok(f"crown {before_crown[:10]}… -> {after_crown[:10]}…, index {after_index}, verdict false")
     return after_crown
+
+
+def success_verdict_is_true(rig, actors, k):
+    """The other half of the record: a good cargo announces true."""
+    rig.step("Success: good cargo announces TransactionIsSuccess(true)")
+    recipient = _deploy_recipient(rig, actors)
+    before_crown = signer_of(rig, k.wallet)
+    rcpt = transact(rig, actors.king2, k.wallet, recipient, 0,
+                    calldata("ping()"), actors.king3)
+    if rcpt.status != 1:
+        rig.fail("a good transact reverted")
+    if _verdict(rcpt, k.wallet) != 1:
+        rig.fail(f"verdict is {_verdict(rcpt, k.wallet)}, expected true (1)")
+    if signer_of(rig, k.wallet) == before_crown:
+        rig.fail("crown did not move on a good cargo")
+    rig.ok(f"crown {before_crown[:10]}… -> {signer_of(rig, k.wallet)[:10]}…, verdict true")
+    return rcpt
+
+
+def oog_callee_rotates_and_announces(rig, actors, k):
+    """THE OUT-OF-GAS CASE: a callee that burns its whole gas budget.
+
+    The wallet forwards gas() - EPILOGUE_RESERVE (1,510) to the callee and
+    reserves the rest for the epilogue event. A gas-burning callee cannot
+    starve the epilogue: the rotation stands, the receipt status is 1, and
+    TransactionIsSuccess(false) is the record. The crown moves, so the
+    event must have been written.
+    """
+    rig.step("Out of gas: a gas-burning callee cannot starve the epilogue")
+    burner = rig.deploy("test/GasBurner.sol", "GasBurner", actors.courier)
+    before_crown = signer_of(rig, k.wallet)
+    before_index = index_of(rig, k.wallet)
+    rcpt = transact(rig, actors.king3, k.wallet, burner, 0, None, actors.king2)
+    after_crown = signer_of(rig, k.wallet)
+    after_index = index_of(rig, k.wallet)
+    if rcpt.status != 1:
+        rig.fail("transact reverted under an OOG callee; rotation-first says it must stand")
+    if after_crown == before_crown:
+        rig.fail("crown did not move under an OOG callee")
+    if int(after_index) != int(before_index) + 1:
+        rig.fail(f"index did not advance ({before_index} -> {after_index})")
+    if _verdict(rcpt, k.wallet) != 0:
+        rig.fail(f"verdict is {_verdict(rcpt, k.wallet)}, expected false (0) for an OOG callee")
+    # the receipt really did burn: a plain transact costs ~70k gas, the
+    # OOG callee's transaction consumed most of the block gas limit.
+    if rcpt.gasUsed < 100_000:
+        rig.fail(f"gasUsed {rcpt.gasUsed} — the callee did not burn; the OOG case was not reached")
+    rig.ok(f"crown {before_crown[:10]}… -> {after_crown[:10]}…, verdict false, "
+           f"gasUsed {rcpt.gasUsed}")
+    return after_crown
+
+
+def _deploy_recipient(rig, actors):
+    return rig.deploy("test/Recipient.sol", "Recipient", actors.courier)
+
+
+def stipend_poverty_is_the_next_successions_problem(rig, actors, k):
+    """A poor wallet pays what it has; the NEXT succession is the one that fails.
+
+    The wallet never refuses to rotate for want of a stipend: when it cannot
+    cover the full stipend it forwards its whole balance (possibly zero) and
+    the rotation stands. The successor is then badly funded — and the *next*
+    transaction is the one that fails, because the new signer has nothing to
+    spend.
+
+    (a) rotate out of an empty wallet: allowed, TransactionIsSuccess(true),
+        the successor receives nothing;
+    (b) the badly funded successor's own succession cannot fund its heir —
+        the heir's stipend is 0 (the poverty propagates to the next signer);
+    (c) a funder's top-up restores the chain of reigns.
+    """
+    rig.step("Stipend poverty: an empty wallet still rotates, the NEXT tx fails")
+    # make the wallet empty. rotation-first pays the stipend first, so the
+    # drain sends (balance - stipend) to ZERO and the stipend to the heir.
+    crown = signer_of(rig, k.wallet).lower()
+    sender = into_actors(actors, crown)
+    treasury = rig.balance_of(k.wallet)
+    if treasury >= STIPEND:
+        heir = other(actors, sender)
+        transact(rig, sender, k.wallet, ZERO, treasury - STIPEND, None, heir)
+        sender = heir
+    if rig.balance_of(k.wallet) != 0:
+        rig.fail(f"wallet not drained (holds {rig.balance_of(k.wallet)})")
+
+    # (a) the empty wallet rotates anyway: the event records success
+    before_index = index_of(rig, k.wallet)
+    heir = other(actors, sender)
+    rcpt = transact(rig, sender, k.wallet, ZERO, 0, None, heir)
+    if rcpt.status != 1:
+        rig.fail("transact reverted on an empty wallet; rotation-first says it must stand")
+    if _verdict(rcpt, k.wallet) != 1:
+        rig.fail(f"verdict is {_verdict(rcpt, k.wallet)}, expected true (1)")
+    if signer_of(rig, k.wallet) != heir.address.lower():
+        rig.fail("crown did not move on an empty wallet")
+    if int(index_of(rig, k.wallet)) != int(before_index) + 1:
+        rig.fail("index did not advance on an empty wallet")
+    sender = heir
+    rig.ok("empty wallet rotated: TransactionIsSuccess(true), heir funded with 0")
+
+    # (b) the badly funded successor rotates again: its heir is paid 0 too —
+    # the poverty propagates to the next signer.
+    heir = other(actors, sender)
+    heir_before = rig.delta(heir)
+    rcpt2 = transact(rig, sender, k.wallet, ZERO, 0, None, heir)
+    if rcpt2.status != 1:
+        rig.fail("the successor's transact reverted; the seat is the only guard")
+    if rig.delta(heir) != heir_before:
+        rig.fail(f"poverty did not propagate: heir delta moved {rig.delta(heir) - heir_before}")
+    sender = heir
+    rig.ok("poverty propagates: the next heir's stipend is 0")
+
+    # (c) a top-up restores the chain: the next succession pays the stipend.
+    rig.send(actors.courier, {"to": k.wallet, "value": 2 * STIPEND})
+    heir = other(actors, sender)
+    heir_before = rig.delta(heir)
+    transact(rig, sender, k.wallet, ZERO, 0, None, heir)
+    if rig.balance_of(k.wallet) != STIPEND:
+        rig.fail(f"after top-up the wallet should keep the remainder, holds {rig.balance_of(k.wallet)}")
+    if rig.delta(heir) - heir_before != STIPEND:
+        rig.fail("the top-up did not pay the next successor's stipend")
+    rig.ok("top-up restored the stipend: the chain of reigns resumes")
+    return heir
+
+
+def into_actors(actors, address):
+    """The Actors account at an address (the ceremony's signers)."""
+    for a in actors.all():
+        if a.address.lower() == address.lower():
+            return a
+    raise AssertionError(f"no actor at {address}")
+
+
+def other(actors, account):
+    """The next king: the actors' king set, rotating king0..king3."""
+    kings = [actors.king0, actors.king1, actors.king2, actors.king3]
+    for i, a in enumerate(kings):
+        if a.address.lower() == account.address.lower():
+            return kings[(i + 1) % len(kings)]
+    raise AssertionError(f"{account.address} is not a king")
 
 
 def scrape_exits(rig, actors, k, dest=None):
@@ -227,9 +402,10 @@ def scrape_exits(rig, actors, k, dest=None):
     rig.step("Scrape: signer drains to a destination and the registry line dies")
     rig.send(actors.courier, {"to": k.wallet, "value": 20 * 10**15})
     dest = dest or Account.create()
-    # the current signer after the failed-cargo rotation is king2
-    rig.send(actors.king2, {"to": k.wallet,
-                            "data": calldata("scrape(address)", dest.address)})
+    # the live crown holds the exit door (whoever is the signer by now)
+    crown = into_actors(actors, signer_of(rig, k.wallet))
+    rig.send(crown, {"to": k.wallet,
+                     "data": calldata("scrape(address)", dest.address)})
     destbal = rig.balance_of(dest.address)
     line = rig.call(k.registry, "walletOf(address)(address)", actors.king0.address)
     if destbal == 0:
@@ -246,20 +422,20 @@ def rebirth_and_scrape_guards(rig, actors, k, dest):
     if k.wallet_reborn.lower() == k.wallet.lower():
         rig.fail("rebirth failed - cannot test scrape guards")
     for actor, label in [(actors.king2, "retired key"), (actors.stranger, "stranger")]:
-        expect_revert(rig.send, actor,
-                      {"to": k.wallet_reborn,
-                       "data": calldata("scrape(address)", dest.address)})
-    rig.ok("retired key and stranger rejected")
+        expect_revert_with(NOT_ALLOWED, rig.send, actor,
+                           {"to": k.wallet_reborn,
+                            "data": calldata("scrape(address)", dest.address)})
+    rig.ok("retired key and stranger rejected (NotAllowedSigner)")
 
 
 def registry_removal_guards(rig, actors, k):
     rig.step("Registry removal guards: stranger and the signer himself are rejected")
     for actor, label in [(actors.stranger, "stranger"),
                          (actors.king0, "the signer himself")]:
-        expect_revert(rig.send, actor,
-                      {"to": k.registry,
-                       "data": calldata("removeWallet(address)",
-                                        actors.king0.address)})
+        expect_revert_with(DISALLOWED_DEL, rig.send, actor,
+                           {"to": k.registry,
+                            "data": calldata("removeWallet(address)",
+                                             actors.king0.address)})
     line = rig.call(k.registry, "walletOf(address)(address)", actors.king0.address)
     if line.lower() != k.wallet_reborn.lower():
         rig.fail("registry line corrupted by guard probing")
@@ -304,6 +480,9 @@ def main():
     stranger_can_fund(rig, actors, k)
     poor_wallet_forwards_whole_balance(rig, actors, k)
     loud_failure_rotates_and_announces(rig, actors, k)
+    success_verdict_is_true(rig, actors, k)
+    oog_callee_rotates_and_announces(rig, actors, k)
+    stipend_poverty_is_the_next_successions_problem(rig, actors, k)
     dest = scrape_exits(rig, actors, k)
     rebirth_and_scrape_guards(rig, actors, k, dest)
     registry_removal_guards(rig, actors, k)
