@@ -1,5 +1,5 @@
 {
-  "_comment": "Integration-test schedule fixture. Mined once (Dec 18 2026) from the mock ceremony mnemonic at the BLESSED message lane m/44'/60'/23571113'/0/<i> \u2014 disposable testnet material under the mock-mnemonic ruling (treasury keys stay env-only). Root triple computed by the contract's own SerialRootBuilder.computeRoot (test/FixtureRootCalc.t.sol, not part of the net). Consumers: ceremony.py, integration_refuel.py, integration_sovereign_exit.py \u2014 read this file; never re-mine per run.",
+  "_comment": "Integration-test schedule fixture: a mined schedule over the mock message lane m/44'/60'/23571113'/0/<i> (disposable testnet material; mnemonic from succession-plugin/src/mock-device.js MOCK_MNEMONIC). root is the VANILLA Merkle root (double-keccak leaf, sorted-pair node, single top hash) over the 8 addresses, computed by the contract's own SerialRootBuilder.computeRoot and independently by test/integration/schedule.py. Consumers: test/integration/{ceremony,refuel,coronation,message_lane}.py (via common.load_schedule); also mirrored in succession-library-js's e2e fixture. Read this file; never re-mine per run.",
   "lane": "m/44'/60'/23571113'/0/",
   "mnemonic_source": "plugin/src/mock-device.js MOCK_MNEMONIC",
   "count": 8,
@@ -41,5 +41,5 @@
   "width": 8,
   "validity_window": 100,
   "max_height_ahead": 1000,
-  "_note_defaults": "validityWindow/maxHeightAhead chosen for integration pacing: window 100 blocks \u2248 one window per few anvil batches; ceiling 1000 blocks is roomy for ceremony message tests, and tightening the ceiling is its own staged step."
+  "_note_defaults": "validityWindow 100 blocks and maxHeightAhead 1000 are chosen for integration pacing: one window holds many anvil batches, the ceiling is roomy for the message-lane scenario, and the 8-leaf schedule covers windows 0..7."
 }

@@ -1,3 +1,6 @@
 out/
 cache/
 broadcast/
+
+__pycache__/
+*.pyc
