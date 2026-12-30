@@ -81,32 +81,19 @@ contract SerialWallet {
             }
         }
 
-        // GAS RESERVE FOR THE CARGO'S AFTERMATH. The spend is cargo, not
-        // the mission: the rotation stands regardless of how the call
-        // fares. The stipend is delivered BEFORE the cargo — the
-        // successor is funded no matter what the callee does — so the
-        // only epilogue left after the call is the TransactionIsSuccess
-        // event, and the reserve exists to guarantee that announcement.
-        // A bare to.call{value}(data) forwards ALL remaining gas, and
-        // the 63/64 rule leaves our continuation only 1/64 of the
-        // original budget — starvation-dependent, not a rule. So the
-        // callee is given an explicit budget: everything this frame
-        // holds minus a reserve. EIP-150 caps the forward at 63/64 of
-        // the available gas, so the reserve can only grow beyond
-        // EPILOGUE_RESERVE, never shrink below it: the event cannot be
-        // starved, on any chain, by any callee — not even one that
-        // burns gas in a loop.
-        //
-        // SIZING — minimum with repricing headroom, ruled by the
-        // holder: maximize the gas the cargo can draw. The event's cost
-        // is fixed and knowable: LOG2 = 375 base + 375 for one topic +
-        // 8×32 data bytes = 1,006 gas, plus <200 memory-expansion
-        // noise. EPILOGUE_RESERVE is 1.5x that (1,510): the multiplier
-        // is headroom against a future hard fork repricing LOG ops, not
-        // padding — a minimum-satisfying-but-unpriced reserve would
-        // die the day logging is repriced. Named as a constant so the
-        // ERC can cite the number and independent implementations can
-        // be compared against it.
+        // The spend is cargo, not the mission: the rotation stands regardless
+        // of how the call fares. The stipend is delivered BEFORE the cargo —
+        // the successor is funded no matter what the callee does — so the only
+        // epilogue after the call is the TransactionIsSuccess event, and the
+        // reserve exists to guarantee that announcement (see EPILOGUE_RESERVE).
+        // A bare to.call{value}(data) forwards ALL remaining gas, and the
+        // 63/64 rule leaves our continuation only 1/64 of the original budget
+        // — starvation-dependent, not a rule. So the callee is given an
+        // explicit budget: everything this frame holds minus a reserve.
+        // EIP-150 caps the forward at 63/64 of the available gas, so the
+        // reserve can only grow beyond EPILOGUE_RESERVE, never shrink below
+        // it: the event cannot be starved, on any chain, by any callee — not
+        // even one that burns gas in a loop.
         bool ok;
         // Copy the cargo's bytes to memory rather than pointing assembly
         // at calldata internals: data.offset in a dynamic-position calldata
