@@ -23,7 +23,7 @@ to by one inscribed Merkle root.
 ## The contracts
 
 **`src/SerialSigner.sol`** *(abstract)* — the message-key protocol: message
-keys that die by block. At deployment one Merkle-Mountain-Range root is inscribed,
+keys that die by block. At deployment one vanilla Merkle root is inscribed,
 committing to the leaf-hash of every message key the wallet will ever have.
 Leaf *i* is the key for schedule window *i*; each key's signature stays valid
 for `validityWindow` blocks, then dies. Verification is view-only and writes
@@ -32,13 +32,14 @@ block *N* cannot be replayed at block *N+k*. Has knowledge but no authority —
 an inheriting contract contributes the spending authority and the deployment wiring.
 
 **`src/SerialRootBuilder.sol`** *(abstract)* — the on-chain reference for
-schedule-tree folding: `computeRoot` folds addresses onto the MMR and returns
-the full (root, width, peaks) state. Pure, callable by anyone, zero storage.
-Independent off-chain implementations reproduce this function's output
-bit-for-bit — the off-chain builder's correctness is checked against it,
-never trusted apart from it. Also owns `verifyMinedArtifact`, the cheap
-on-chain spot-check of a mined artifact, and `emptyRoot`, the canonical
-deployment seed.
+schedule-tree folding: `computeRoot` folds a power-of-two list of leaf hashes
+into one root (the vanilla dialect: leaf = double-keccak of the ABI-encoded
+address, node = keccak of the sorted pair, root = the single top hash).
+Pure, callable by anyone, zero storage. Independent off-chain
+implementations reproduce this function's output bit-for-bit — the off-chain
+builder's correctness is checked against it, never trusted apart from it.
+Also owns `verifyMinedArtifact`, the cheap on-chain spot-check of a mined
+artifact.
 
 **`src/SerialWallet.sol`** *(abstract)* — the base wallet: one lineage, one
 door. Each spend rotates the signer to a fresh, device-derived successor.
@@ -108,9 +109,44 @@ funding a specific first signer and a specific mined schedule. The script
 deploys the registry only: it creates no wallets, mints no keys, and
 touches no schedule.
 
+## The localnet integration suite
+
+The unit tests run in Foundry's VM. The integration suite runs the same
+bytecode on a live local chain (anvil) through the real JSON-RPC and the
+real deployment path (`forge create`), so the deployed contracts are
+exercised end to end.
+
+One command, zero flags:
+
+```sh
+bash test/integration/run.sh
+```
+
+It boots a fresh anvil, runs `forge test`, then every scenario:
+
+| File | Story |
+|---|---|
+| `test/integration/ceremony.py` | the money-lane story: registry → birth → rotation → guards (each asserts its custom error) → value delivery → receive() → poor-wallet → failed cargo (rotation-first: the succession stands, `TransactionIsSuccess(false)`) → success (`true`) → out-of-gas callee (the epilogue survives, `false`) → stipend poverty (an empty wallet still rotates; the next succession is the poor one) → scrape → rebirth guards → registry guards → isolation |
+| `test/integration/refuel.py` | refuel-during-transact: an empty wallet, a funded signer, a Refueler target that bounces the cargo back mid-tx |
+| `test/integration/sovereign_exit.py` | the registry-free `SerialWallet` exit: scrape to a destination, repeatable, foreign scrape refused |
+| `test/integration/coronation.py` | the `SignerIsChanged()` announcement: exactly one per rotation, and the `eth_getLogs` watcher read finds them |
+| `test/integration/message_lane.py` | the `SerialSigner` story: a blob over the vanilla schedule root verifies; wrong leafIndex / wrong height / wrong signer refused; the ceiling; `transactWithGraftedRoot` renewal; stale-window death; window arithmetic |
+
+Supporting files: `test/integration/rig.py` (chain plumbing, step ledger,
+deploy), `test/integration/actors.py` (deterministic actors — anvil's
+well-known mnemonic, no env file), `test/integration/schedule.py` (the
+vanilla-tree oracle, an independent Python reading of the dialect),
+`test/integration/common.py` (shared ceremony vocabulary).
+
+Requirements: Foundry (`anvil`, `cast`, `forge` on `PATH`), Python 3 with
+`web3`, `eth-account`, `eth-abi`, `eth-utils`. The suite is
+self-contained: no env file, no private keys, no wallet of value — the
+actors derive from anvil's default mnemonic and every run redeploys the
+contracts from the repo's current source.
+
 ## The tests
 
-Five test files, 90 tests. The explanations live in the tests themselves:
+Seven test files, 95 tests. The explanations live in the tests themselves:
 every test carries an `// INTENT:` comment directly above it stating what
 it proves — read the files, they are written to be read. This section is
 the map.
@@ -129,11 +165,13 @@ they run on.
 | `test/SuccessionWallet.t.sol` | 36 | the composed wallet and its registry: deployment, rotation, stipend, failed inner call rotates and announces, funding, exit and unregistration, authority guards, isolation |
 | `test/SerialSignerFuzz.t.sol` | 4 | property-based tests over the proof algebra (below) |
 | `test/GasAB.t.sol` | 2 | differential equivalence: the production wallet against an independent baseline clone, driven through the same script (history: the file began as an ERC-1271 gas A/B; the ≈0 per-tx verdict and the 300k out-of-gas trace are recorded in its header) |
+| `test/VanillaSpike.t.sol` | 6 | the vanilla-Merkle hashing conventions pinned against the JS side (leaf/node/root recipes, the OZ `MerkleProof` interop) |
+| `test/E2ESerialBlob.t.sol` | 1 | the JS library's fast and slow blobs verified by the contract's `isValidSerialSignature` |
 
 Division of labor: `SerialSigner.t.sol` tests the *verification protocol*
-against a Solidity-built oracle tree (the same MMR library the contract
-uses, grown with the library's own `append`); `SuccessionWallet.t.sol`
-tests the *wiring* — who may rotate, who may exit, what the registry does.
+against a Solidity-built oracle tree (`test/SerialWitness.sol`, the same
+vanilla dialect the contract verifies); `SuccessionWallet.t.sol` tests the
+*wiring* — who may rotate, who may exit, what the registry does.
 
 ### The fuzz properties
 
@@ -146,8 +184,8 @@ The four fuzz tests run over randomized trees, keys, heights, and messages
   mis-attributed to our verifier.
 - **P2 every single-field mutation rejects** — the strongest cheap property
   an authentication path has: height ±1, foreign key, one flipped signature
-  bit, wrong leaf position, width lied up or down, one flipped sibling, one
-  flipped peak, plus seeded random mutations — each must flip verification
+  bit, wrong leaf position, width lied up or down, one flipped sibling,
+  plus seeded random mutations — each must flip verification
   to reject.
 - **P3 window boundaries** — `windowOf`/`windowStart` agree at every edge:
   first block, last block, next window's first block, interior.
@@ -162,20 +200,17 @@ each of these properties would have caught them automatically.
 
 - `script/DeployRegistry.s.sol` — the bring-up deployer: deploys the
   registry, prints its address. Documented under Build and test above.
-- `script/FixtureRootCalc.t.sol` + `script/RootCalcFixture.sol` — prints
-  the schedule root for the integration fixture. Run with
-  `forge test --match-path script/FixtureRootCalc.t.sol -vv` (Foundry
-  finds the `test*` contract in `script/` only when pointed at it), and
-  paste the logged triple into the fixture file. It is a calculator, not
-  a net, so it does not run in the default suite.
+- `test/integration/schedule.py` — the vanilla-tree oracle. Reads the
+  fixture's addresses and folds the root itself (independent of the
+  Solidity fold); if the fixture root ever drifts, it fails loudly.
 
 Supporting cast (imported by the nets): `test/Recipient.sol` (a target
 contract that accepts or rejects calls), `test/Refueler.sol` (bounces ETH
 back to the wallet mid-transaction, modeling refuel-during-spend),
 `test/WalletA1271Baseline.sol` (the independent baseline clone for the
-differential test), `test/SerialWitness.sol` (a tree grown via the
-library's own `append`, exposing proofs), and `test/fixtures/`
-(schedule material for integration runs).
+differential test), `test/SerialWitness.sol` (the vanilla tree oracle,
+exposing proofs), and `test/fixtures/` (schedule material for integration
+runs).
 
 ## Dependencies
 
@@ -183,38 +218,20 @@ Everything below is consumed by the contracts at build time; the exact
 functions used are named so a reviewer can audit the real surface rather
 than the whole library.
 
-### `deps/solidity-mmr` — the Merkle Mountain Range dialect
+### The vanilla Merkle dialect — no external library
 
-Vendored copy of [wanseob/solidity-mmr](https://github.com/wanseob/solidity-mmr)
-(MIT, © 2019 Wanseob Lim) at `deps/solidity-mmr/contracts/MMR.sol`. Used by
-both `SerialSigner` and `SerialRootBuilder`. **Consensus-critical: this
-library's algebra is the commitment scheme.** Functions used:
+The schedule commitment is a plain, fixed-width Merkle tree (OZ
+`StandardMerkleTree` conventions, no `solidity-mmr`):
 
-- `MMR.append(tree, data)` — *tests only*: grows the oracle trees the
-  verification results are checked against.
-- `MMR.tree.getRoot(tree)` — *tests only*: the oracle root to compare against.
-- `MMR.getMerkleProof(tree, index)` — *tests only*: generates the (peaks,
-  siblings) proof material.
-- `MMR.getLeafIndex(width)` — **production**: the node position of the
-  1-based leaf ordinal. Used by the verifier to bind `blob.leafNode` to the
-  named window, and by the tests to build blobs.
-- `MMR.inclusionProof(root, width, index, data, peaks, siblings)` —
-  **production**: the membership check that returns `true` from
-  `isValidSerialSignature`.
-- `MMR.peaksToPeakMap(width, peaks)` / `MMR.peakMapToPeaks(width, peakMap)` /
-  `MMR.peakUpdate(width, peakMap, leaf)` — **production** (inside
-  `computeRoot`): the fold algebra that extends the tree state one leaf at a
-  time.
-- `MMR.peakBagging(width, peaks)` — **production**: mixes the peaks and the
-  leaf count into the schedule root (this is what makes `width` self-checked
-  inside the root). Also defines the canonical empty-tree root at width 0.
-- `MMR.rollUp(...)` — *tests only*: the library's own extension function,
-  which `computeRoot`'s renewal output must match bit-for-bit.
-- `MMR.numOfPeaks(width)` — *tests only*: sanity-checks the peaks-array
-  length in the chunked-build test.
+    leaf hash   = keccak256( keccak256( abi.encode(["address"], [addr]) ) )
+    branch hash = keccak256( concat( sorted(a, b) ) )    (by value)
+    root        = the single top hash of the fixed-order level fold
+    leafIndex   = 0-based; window w  <->  leafIndex w
 
-Not consumed: `MMRWrapper.sol`, `TestMMRChar.sol`, `Migrations.sol` (library
-infrastructure, shipped for completeness).
+`SerialSigner` verifies membership with OpenZeppelin's
+`MerkleProof.verify(siblings, serialRoot, leaf)`; `SerialRootBuilder`
+computes the root with the same recipes. No library from `deps/` is imported
+anymore (`deps/solidity-mmr` is a leftover from the MMR era).
 
 ### `lib/openzeppelin-contracts` — OpenZeppelin Contracts v5.1.0 (git submodule)
 

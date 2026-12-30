@@ -36,7 +36,7 @@ contract SuccessionRegistry is SerialRootBuilder {
         uint256 stipend,      // delivery gas money handed to each successor key
         uint64 validityWindow, // blocks a message signature stays valid
         uint256 scheduleWidth, // leaf-count of the mined schedule tree
-        bytes32 scheduleRoot,  // MMR root over the whole mined schedule
+        bytes32 scheduleRoot,  // vanilla Merkle root over the whole mined schedule
         uint64 maxHeightAhead  // initial ceiling (blocks ahead of now)
     ) external payable returns (address) {
         address existing = walletOf[firstSigner];

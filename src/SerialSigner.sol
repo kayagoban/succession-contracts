@@ -17,11 +17,11 @@ pragma solidity ^0.8.24;
   responsible for contributing the authority (in this family: the succession signer)
   and the deployment wiring.
 
-  The schedule: at deployment one MMR root is inscribed, committing to
-  the merkle-leaf hash of every message key the wallet will ever have.
-  Leaf i is the key for schedule window i, where window index i =
-  (height - deployHeight) / validityWindow — each key's signature stays
-  valid for validityWindow blocks, then dies.
+  The schedule: at deployment one VANILLA MERKLE root is inscribed,
+  committing to the double-keccak leaf hash of every message key the
+  wallet will ever have. Leaf i is the key for schedule window i, where
+  window index i = (height - deployHeight) / validityWindow — each key's
+  signature stays valid for validityWindow blocks, then dies.
   Windows, not instants: the dapp owns the whole clock (it names
   the height, judges it, bears the window). validityWindow keeps the window wide
   enough for a human to confirm on a device. Non-normative: the window
@@ -29,20 +29,27 @@ pragma solidity ^0.8.24;
   ≈50 seconds is the durable wall-clock target — ≈4 was the mainnet-12s
   reading of it, and the block-equivalent shifts with block cadence.
 
+  THE TREE:
+    leaf hash   = keccak256( keccak256( abi.encode(["address"], [addr]) ) )
+    branch hash = keccak256( concat( sorted(a, b) ) )    (the pair is ordered by value)
+    root        = the single top hash of the fixed-order level fold
+
+  A schedule's width is a power of two, and its root is a single value.
+  The blob's leaf index is 0-based: window w <-> leafIndex w.
+
   Verification is view-only and writes nothing, ever:
 
     index   = (block.number - deployHeight) / validityWindow   (the window asked for)
-    node    = MMR.hashLeaf(nodeIndexOfWindow, keccak(serialKey))
-    valid   = MMR.inclusionProof(node, root...) over the inscribed root
+    leaf    = keccak256(keccak256(abi.encode(serialKey)))
+    valid   = MerkleProof.verify(siblings, serialRoot, leaf)
+              AND blob.leafIndex == windowOf(blob.height)
+              AND blob.leafIndex < blob.width   (the width is a power of two)
 
   The height travels inside the signed digest, so a blob stolen from
   block N cannot be replayed at block N+k (replay dead by physics).
 
-  Root renewal rides grafting: rollUp(oldRoot, ..., newKeys) — the new
-  tree of further-off keys is grafted onto the old one; the previous root
-  is overwritten, not replaced. Updates are piggybacked inside transact()
-  by the heir's wallet; the plugin throttles (>1 year of authorization
-  left = don't bother mining).
+  Root renewal rides grafting: transactWithGraftedRoot installs a freshly
+  mined schedule's root. A longer schedule is re-mined whole, never extended.
 
   Identity-not-authority: these signatures attest identity only. Spending
   authority lives exclusively in transact() under the succession schedule.
@@ -50,11 +57,9 @@ pragma solidity ^0.8.24;
 */
 
 import {ECDSA} from "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
-import {MMR} from "solidity-mmr/MMR.sol";
+import {MerkleProof} from "openzeppelin-contracts/contracts/utils/cryptography/MerkleProof.sol";
 
 abstract contract SerialSigner {
-    using MMR for MMR.Tree;
-
     // ------------------------------------------------------------------
     // Storage — written once at deployment except the root (grafting)
     // ------------------------------------------------------------------
@@ -64,7 +69,7 @@ abstract contract SerialSigner {
     /// @notice Signature validity span: how many blocks one schedule
     ///         key's signature remains usable, counted from its window's
     ///         opening height. A longer window relaxes dapp timing pressure.
-    ///         Announced parameter, no blessed value.
+    ///         Announced parameter, no canonical value.
     uint64 public immutable validityWindow;
     /// @notice The message-height ceiling: how many blocks ahead of the
     ///         current block a signed message may name its height.
@@ -76,13 +81,11 @@ abstract contract SerialSigner {
     ///         never authority). 0 is legal and strictest: only heights
     ///         at or behind the current block verify.
     uint64 public maxHeightAhead;
-    /// @notice The inscribed MMR root: commits to every message key address.
+    /// @notice The inscribed vanilla Merkle root: commits to every message
+    ///         key address (the double-keccak leaf hash).
     bytes32 public serialRoot;
     /// @notice Leaf-count of the tree the inscribed root commits to.
-    ///         Proofs are width-coupled (width rides the blob and
-    ///         self-checks via width-in-root), and the next off-chain
-    ///         graft needs the current width as its input — so the
-    ///         width lives beside the root, updated with it.
+    ///         A power of two.
     uint256 public scheduleWidth;
 
     error ZeroValidityWindow();
@@ -102,7 +105,7 @@ abstract contract SerialSigner {
                                // exceed sign-to-verify latency; ≈50s is
                                // the durable target, ≈4 blocks its 12s-
                                // cadence reading (both non-normative)
-        bytes32 serialRoot_,  // MMR root over hashLeaf(nodeOf(window i), keccak(key_i))
+        bytes32 serialRoot_,  // vanilla root over keccak256(keccak256(abi.encode(["address"],[key_i])))
         uint64 maxHeightAhead_ // initial ceiling: how far ahead of
                                // the current block a message may name
                                // its height (blocks). Chosen at
@@ -138,17 +141,16 @@ abstract contract SerialSigner {
     // ------------------------------------------------------------------
 
     /// @dev Serial blob ABI-packed (canonical encoding; the malleability
-    ///      surface): index (tree leaf position), the serial key address,
-    ///      height the challenge named (bound inside the digest), the
-    ///      signature, and the MMR proof (siblings + peaks).
+    ///      surface): the 0-BASED leaf index, the serial key address,
+    ///      the height the challenge named (bound inside the digest), the
+    ///      signature, and the vanilla Merkle proof (siblings).
     struct SerialBlob {
         uint64 height;         // the height the dapp's challenge named
         address serialKey;     // the leaf key that signed
         bytes signature;       // ECDSA (r,s,v) over digest below
-        uint256 leafNode;      // tree node position of this window's leaf
+        uint256 leafIndex;     // 0-based leaf index of this window's leaf
         uint256 width;         // leaf-count of the tree the proof was built on
-        bytes32[] siblings;    // MMR proof: siblings up the mountain
-        bytes32[] peaks;       // MMR proof: peak bagging for the root
+        bytes32[] siblings;    // vanilla Merkle proof: bottom-up sibling hashes
     }
 
     /// @notice Digest bound to the schedule: domain tag + height + message.
@@ -165,6 +167,12 @@ abstract contract SerialSigner {
     ///      bit-for-bit; there is no second chance after adoption.
     function serialDigest(uint64 height, bytes32 message) public pure returns (bytes32) {
         return keccak256(abi.encode("SerialSigner", height, message));
+    }
+
+    /// @dev The leaf hash: the OZ StandardMerkleTree standardLeafHash —
+    ///      a DOUBLE keccak of the ABI-encoded address.
+    function _leafHash(address serialKey) internal pure returns (bytes32) {
+        return keccak256(abi.encodePacked(keccak256(abi.encode(serialKey))));
     }
 
     /**
@@ -197,28 +205,32 @@ abstract contract SerialSigner {
         // long-expired window's key whose private half was recovered from
         // a harvested signature — letting it sign fresh digests at the
         // current height forever. The window binding is what makes a
-        // recovered key's life end with its window: the leaf index for
-        // window i is getLeafIndex(i + 1) (the library's leaf ordinals
-        // are 1-BASED: ordinal n lives at node getLeafIndex(n)).
-        if (blob.leafNode != MMR.getLeafIndex(windowOf(blob.height) + 1)) {
+        // recovered key's life end with its window.
+        //
+        // windowOf is 0-based (window 0 opens at deployHeight) and the
+        // blob's leafIndex is 0-based: the two numbers are the same integer.
+        if (blob.leafIndex != uint256(windowOf(blob.height))) revert BadBlobFormat();
+
+        // The width must be a power of two, and the index inside it.
+        if (blob.width == 0 || (blob.width & (blob.width - 1)) != 0) revert BadBlobFormat();
+        if (blob.leafIndex >= blob.width) revert BadBlobFormat();
+
+        // Merkle membership: OZ MerkleProof.verify — the sorted-pair
+        // commutative branch hash, the double-keccak leaf, the single root.
+        // The sibling path's length must match the width: a proof over a
+        // 2^n-leaf tree has exactly log2(width) siblings. (With the width
+        // a confirmed power of two, that is the same statement as
+        // siblings.length == log2(width).)
+        uint256 height = 0;
+        uint256 tmp = blob.width;
+        while (tmp > 1) { tmp >>= 1; height++; }
+        if (blob.siblings.length != height) revert BadBlobFormat();
+
+        // Revert-on-invalid (the method's contract): a proof that does not
+        // climb to the inscribed root rejects loudly.
+        if (!MerkleProof.verify(blob.siblings, serialRoot, _leafHash(blob.serialKey))) {
             revert BadBlobFormat();
         }
-
-        // Merkle membership. The library's contract: the root is derivable
-        // purely from (width, peaks); the proof climbs the leaf to its
-        // mountain's peak and bag to that same root. No stored state read.
-        // The width lives in the blob (the prover knows the tree it proved
-        // against; the contract only knows the root — width-in-root makes
-        // this self-checking: peakBagging mixes size into the root).
-        return MMR.inclusionProof(
-            serialRoot,
-            blob.width,
-            blob.leafNode,
-            abi.encode(blob.serialKey),
-            blob.peaks,
-            blob.siblings
-        );
+        return true;
     }
-
 }
-
