@@ -20,11 +20,15 @@ import "./SerialSigner.sol";
 contract SuccessionWallet is SerialWallet, SerialSigner {
 
     address immutable registry;    // msg.sender at deployment
-    address immutable registryKey; // the first signer
+    address immutable registryKey; // the funder key: the registry's lookup entry
 
     constructor(
-        address firstSigner,   // first signer AND registered owner
+        address firstSigner,   // the seat at m/44'/60'/235711'/0/<hdPathIndex_>
+        address registryKey_,  // the registry's lookup entry: the funder key
         uint256 stipend_,      // delivery gas money handed to each successor key
+        uint64 hdPathIndex_,   // the named deploy seat x — the block the
+                               // client read before drafting the deploy
+        uint64 scheduleOrigin_,// the block at which the schedule begins
         uint64 validityWindow_,// blocks a message signature stays valid
                                // (chosen per chain so the window holds
                                // the same wall-clock seconds everywhere)
@@ -33,9 +37,9 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
         uint64 maxHeightAhead_ // initial ceiling: how far ahead of
                                // the current block a message may name
                                // its height (blocks)
-    ) payable SerialWallet(firstSigner, stipend_)
+    ) payable SerialWallet(firstSigner, stipend_, hdPathIndex_)
         SerialSigner(
-            uint64(block.number), // deployHeight: deployment is window 0's opening
+            scheduleOrigin_, // the block at which the schedule begins
             validityWindow_,
             scheduleRoot_,
             maxHeightAhead_
@@ -43,7 +47,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
     {
         scheduleWidth = scheduleWidth_;
         registry = msg.sender;
-        registryKey = firstSigner;
+        registryKey = registryKey_;
     }
 
     /// @notice scrape all ether from the wallet, then delete the

@@ -54,10 +54,11 @@ contract E2ESerialBlobTest is Test {
         bytes32 root = vm.parseJsonBytes32(json, ".root");
         bytes32 message = vm.parseJsonBytes32(json, ".message");
 
-        // The wallet takes deployHeight = block.number of deployment.
+        // scheduleOrigin is the deploy block the schedule was mined at
+        // (an explicit parameter now — not block.number).
         vm.roll(deploy);
         SuccessionWallet w = new SuccessionWallet(
-            address(0x22), 0, uint64(vw), uint256(vm.parseJsonUint(json, ".width")), root, 50400);
+            address(0x22), address(this), 0, uint64(deploy), uint64(deploy), uint64(vw), uint256(vm.parseJsonUint(json, ".width")), root, 50400);
 
         // The height the fixture signed at.
         vm.roll(height);

@@ -7,7 +7,7 @@ pragma solidity ^0.8.24;
 
   Allows HDPath capable wallets to find their SucessorWallet contract. 
   
-  Send walletOf the address created by the HDPath m/44'/60'/235711'/0'/0 
+  Send walletOf the address created by the HDPath m/44'/60'/0'/0/0
 
   And it also implements ERC-XXXX as a SerialRootBuilder.
 
@@ -26,20 +26,22 @@ contract SuccessionRegistry is SerialRootBuilder {
     error WalletAlreadyExists(address wallet);
     error DisallowedDeletion();
 
-    /// @notice Deploys a wallet and records it under the first
-    ///         signer's address. The caller is a wallet funder: it may be
+    /// @notice Deploys a wallet and records it under the funder's address
+    ///         (the caller). The caller is a wallet funder: it may be
     ///         anyone with gas (the funding wallet, the founder, a
-    ///         web page), because ownership follows the signer, not
-    ///         the wallet funder. One wallet per first signer, permanently.
+    ///         web page), because ownership follows the signer, not the
+    ///         wallet funder. One live wallet per funder.
     function createWallet(
-        address firstSigner,  // first signer AND registered owner
-        uint256 stipend,      // delivery gas money handed to each successor key
+        address firstSigner,   // the seat at m/44'/60'/235711'/0/<hdPathIndex>
+        uint256 stipend,       // delivery gas money handed to each successor key
+        uint64 hdPathIndex,    // the named deploy seat x — the block the client read
+        uint64 scheduleOrigin, // the block at which the schedule begins
         uint64 validityWindow, // blocks a message signature stays valid
         uint256 scheduleWidth, // leaf-count of the mined schedule tree
         bytes32 scheduleRoot,  // vanilla Merkle root over the whole mined schedule
         uint64 maxHeightAhead  // initial ceiling (blocks ahead of now)
     ) external payable returns (address) {
-        address existing = walletOf[firstSigner];
+        address existing = walletOf[msg.sender];
         if (existing != address(0)) revert WalletAlreadyExists(existing);
 
         // The wallet funder funds the deployment: the stipend due to signer 0
@@ -48,9 +50,9 @@ contract SuccessionRegistry is SerialRootBuilder {
         // mined schedule rides alongside: the wallet is deployed complete,
         // its message-key tree inscribed from the first block.
         SuccessionWallet w = (new SuccessionWallet){value: msg.value}(
-            firstSigner, stipend, validityWindow, scheduleWidth, scheduleRoot,
-            maxHeightAhead);
-        walletOf[firstSigner] = address(w);
+            firstSigner, msg.sender, stipend, hdPathIndex, scheduleOrigin,
+            validityWindow, scheduleWidth, scheduleRoot, maxHeightAhead);
+        walletOf[msg.sender] = address(w);
         return address(w);
     }
 

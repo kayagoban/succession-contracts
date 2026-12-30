@@ -37,7 +37,7 @@ def main():
     rig.step("Deploy a bare SerialWallet (current bytecode, no registry)")
     wallet = rig.deploy_with_args(
         "src/SerialWallet.sol", "SerialWallet", actors.king0,
-        constructor_args=[actors.king0.address, str(STIPEND)],
+        constructor_args=[actors.king0.address, str(STIPEND), str(rig.w3.eth.block_number)],
         value=STIPEND)
     rig.ok(f"sovereign wallet at {wallet}")
 
@@ -54,14 +54,14 @@ def main():
     if rig.balance_of(wallet) != 4 * STIPEND:
         rig.fail("top-up did not land")
 
-    rig.step("Rotate the crown once (index 0 -> 1)")
+    rig.step("Rotate the crown once (the seat becomes the rotation block)")
     transact(rig, actors.king0, wallet, DEST, 0, None, actors.king1)
     crown = signer_of(rig, wallet)
     if crown != actors.king1.address.lower():
         rig.fail(f"crown did not pass to king1 ({crown})")
-    idx = index_of(rig, wallet)
-    if idx != "1":
-        rig.fail(f"hdPathIndex is {idx}, expected 1")
+    idx = int(index_of(rig, wallet))
+    if idx != rig.w3.eth.block_number:
+        rig.fail(f"hdPathIndex is {idx}, expected the rotation block {rig.w3.eth.block_number}")
     rig.ok("rotation landed; the new crown holds the exit door")
 
     rig.step("THE STORY: sovereign scrape by the current crown")

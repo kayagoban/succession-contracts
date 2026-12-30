@@ -15,10 +15,10 @@ contract WalletA {
     uint256 constant EPILOGUE_RESERVE = 1_510;
     event SignerIsChanged();
     event TransactionIsSuccess(bool success);
-    constructor(address initialSigner, uint256 stipend_) payable {
+    constructor(address initialSigner, uint256 stipend_, uint64 hdPathIndex_) payable {
         if (msg.value < stipend_) revert UnderFundedWallet();
         signer = initialSigner;
-        hdPathIndex = 0;
+        hdPathIndex = hdPathIndex_;
         stipend = stipend_;
         payable(initialSigner).transfer(stipend_);
     }
@@ -27,7 +27,7 @@ contract WalletA {
         if (nextSigner == signer) revert WrongNextSignerHDPath();
         signer = nextSigner;
         emit SignerIsChanged();
-        hdPathIndex = hdPathIndex + 1;
+        hdPathIndex = uint64(block.number);
         uint256 balance = address(this).balance;
         if (balance > 0) {
             if (balance >= stipend) {

@@ -43,7 +43,7 @@ def main():
     rig.step("Deploy a bare SerialWallet (current bytecode, no registry)")
     wallet = rig.deploy_with_args(
         "src/SerialWallet.sol", "SerialWallet", actors.king0,
-        constructor_args=[actors.king0.address, str(STIPEND)],
+        constructor_args=[actors.king0.address, str(STIPEND), str(rig.w3.eth.block_number)],
         value=STIPEND)
     rig.ok(f"sovereign wallet at {wallet}")
 

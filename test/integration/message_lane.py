@@ -41,7 +41,7 @@ from schedule import proof_for
 MOCK_MNEMONIC = ("phrase add glad truly deposit slogan palace defy brief coin "
                  "brush bargain call law drink jazz sun strategy harbor athlete "
                  "buyer idea indicate above")
-MESSAGE_LANE = "m/44'/60'/23571113'/0/"
+MESSAGE_LANE = "m/44'/60'/23571113'/0'/0/"   # block-clock stem: leaf = windowStart(i)
 
 # the verifier's one error: every invalid blob reverts BadBlobFormat().
 BAD_BLOB = "0x71d8a7a8"   # cast sig "BadBlobFormat()"
@@ -89,7 +89,7 @@ def main():
     actors = Actors()
     rig = Rig(rpc=rpc_from_argv()).connect()
 
-    root, width, validity_window, max_ahead, addrs = load_schedule()
+    root, width, validity_window, max_ahead, addrs, origin = load_schedule()
     root = bytes.fromhex(root.removeprefix("0x"))
 
     rig.step("Fund a founder from anvil genesis")
@@ -98,24 +98,31 @@ def main():
     rig.step("Deploy a SuccessionWallet with the fixture schedule inscribed")
     wallet = rig.deploy_with_args(
         "src/SuccessionWallet.sol", "SuccessionWallet", actors.king0,
-        constructor_args=[actors.king0.address, str(0), str(validity_window),
+        constructor_args=[actors.king0.address, actors.king0.address, str(0),
+                          str(rig.w3.eth.block_number), str(origin),
+                          str(validity_window),
                           str(width), "0x" + root.hex(), str(max_ahead)],
         value=0)
     rig.ok(f"wallet at {wallet}")
 
-    deploy_height = int(rig.w3.eth.block_number)
-    dwell = int(rig.call(wallet, "deployHeight()(uint64)"))
-    if dwell != deploy_height:
-        rig.fail(f"deployHeight is {dwell}, expected {deploy_height}")
-    rig.ok(f"deployHeight={deploy_height} validityWindow={validity_window}")
+    # scheduleOrigin is the block the schedule begins — the value the
+    # constructor was given (createWallet's arg), not the block the tx
+    # landed in. Anchor the arithmetic on the origin the wallet holds.
+    deploy_height = int(rig.call(wallet, "scheduleOrigin()(uint64)"))
+    if deploy_height < 1:
+        rig.fail(f"scheduleOrigin is {deploy_height}, expected a block height")
+    rig.ok(f"scheduleOrigin={deploy_height} validityWindow={validity_window}")
 
     seed = seed_from_mnemonic(MOCK_MNEMONIC, "")
 
+    # the leaf index is the window's first block: windowStart(i) =
+    # scheduleOrigin + i*validityWindow (the block clock names the leaf)
     def key_for(index: int):
-        acct = Account.from_key(HDPath(MESSAGE_LANE + str(index)).derive(seed))
+        height = deploy_height + index * validity_window
+        acct = Account.from_key(HDPath(MESSAGE_LANE + str(height)).derive(seed))
         if acct.address.lower() != addrs[index].lower():
-            rig.fail(f"fixture key mismatch at {index}: derived {acct.address}, "
-                     f"fixture {addrs[index]}")
+            rig.fail(f"fixture key mismatch at window {index}: derived {acct.address} "
+                     f"at {MESSAGE_LANE}{height}, fixture {addrs[index]}")
         return acct
 
     # --- 1. happy path: window 3's key signs at a height inside window 3

@@ -47,7 +47,7 @@ Nothing here knows how keys are deployed; a subclass supplies the derivation.
 `transact()` is **rotation-first** (Dec 26 redesign; the one-sentence law:
 nothing after the demotion can revert the demotion): checks (caller is
 signer, successor ≠ signer), then the demotion is unconditional —
-`signer = nextSigner`, `SignerIsChanged()`, `hdPathIndex++` — then the
+`signer = nextSigner`, `SignerIsChanged()`, `hdPathIndex = block.number` — then the
 stipend is delivered to the successor before the cargo call, then the cargo
 runs under a gas budget of `gas() − EPILOGUE_RESERVE` (1,510: 1.5× the LOG2
 cost of the single verdict event, so no callee can starve the announcement),

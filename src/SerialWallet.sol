@@ -20,7 +20,12 @@ contract SerialWallet {
 
     /// @notice The signer who can use the wallet right now.
     address public signer;
-    /// @notice Index of the current authorized key - m/44'/60'/235711'/0'/n
+    /// @notice The seat's block height — the index of the current authorized
+    ///         key in m/44'/60'/235711'/0/<hdPathIndex>. At birth it is the
+    ///         named deploy seat x the client read (the block it queried
+    ///         before drafting the deploy); at every transact it is the
+    ///         rotation's block. Never a count — the chain's clock names the
+    ///         seat, so no two wallets from one seed share one.
     uint64 public hdPathIndex;
     /// @notice Delivery gas transferred to each successor
     uint256 public stipend;
@@ -46,13 +51,16 @@ contract SerialWallet {
     uint256 constant EPILOGUE_RESERVE = 1_510;
 
     constructor(
-        address initialSigner,   // first signer (path-0 key)
-        uint256 stipend_
+        address initialSigner,   // first signer (derived at the named seat)
+        uint256 stipend_,
+        uint64 hdPathIndex_      // the named deploy seat x — the block the
+                                 // client read before drafting the deploy;
+                                 // the first seat is m/44'/60'/235711'/0/<x>
     ) payable {
         if (msg.value < stipend_) revert UnderFundedWallet();
 
         signer = initialSigner;
-        hdPathIndex = 0;
+        hdPathIndex = hdPathIndex_;
         stipend = stipend_;
 
         payable(initialSigner).transfer(stipend);
@@ -70,7 +78,7 @@ contract SerialWallet {
         signer = nextSigner;
         emit SignerIsChanged();
 
-        hdPathIndex = hdPathIndex + 1;
+        hdPathIndex = uint64(block.number);
 
         uint256 balance = address(this).balance;
         if (balance > 0) {

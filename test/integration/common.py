@@ -32,11 +32,17 @@ def calldata(fn_sig, *args):
 
 
 def load_schedule():
-    """(root, width, validity_window, max_height_ahead, addresses) from the fixture."""
+    """(root, width, validity_window, max_height_ahead, addresses, origin) from the fixture.
+
+    `origin` is the fixture's scheduleOrigin: the block at which the schedule
+    begins (and the leaf base: windowStart(i) = origin + i*validityWindow).
+    The wallet is deployed with THIS origin — the block clock names the leaf,
+    so the fixture's leaves are only valid for the origin it was mined at.
+    """
     f = json.loads(FIXTURE_PATH.read_text())
     addrs = [a for _, a in f["addresses"]]
     return (f["root"], f["width"], f["validity_window"],
-            f["max_height_ahead"], addrs)
+            f["max_height_ahead"], addrs, f["scheduleOrigin"])
 
 
 def topic(sig: str) -> str:
@@ -80,17 +86,24 @@ def deploy_registry(rig, deployer):
 
 
 def birth_wallet(rig, registry, funder, first_signer, value=BIRTH_VALUE):
-    """funder calls registry.createWallet(first_signer, ...); returns the wallet."""
-    (root, width, validity_window, max_ahead, _addrs) = load_schedule()
+    """funder calls registry.createWallet(first_signer, ...); returns the wallet.
+
+    The registry is keyed by the funder key (family-independent recovery);
+    scheduleOrigin is the block the schedule begins, taken from the fixture
+    (its leaves are mined at windowStart(i) = origin + i*validityWindow).
+    The seat x is the block the client read — a separate, named parameter.
+    """
+    (root, width, validity_window, max_ahead, _addrs, origin) = load_schedule()
+    seat = rig.w3.eth.block_number  # the named deploy seat x (the block the client read)
     rig.send(funder, {
         "to": registry,
         "data": calldata(
-            "createWallet(address,uint256,uint64,uint256,bytes32,uint64)",
-            first_signer.address, str(STIPEND), str(validity_window),
-            str(width), root, str(max_ahead)),
+            "createWallet(address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
+            first_signer.address, str(STIPEND), str(seat), str(origin),
+            str(validity_window), str(width), root, str(max_ahead)),
         "value": value,
     })
-    return rig.call(registry, "walletOf(address)(address)", first_signer.address)
+    return rig.call(registry, "walletOf(address)(address)", funder.address)
 
 
 def transact(rig, sender, wallet, to, value, data, successor):

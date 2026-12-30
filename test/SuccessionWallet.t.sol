@@ -43,6 +43,8 @@ contract SuccessionWalletTest is Test {
     uint64 constant MAX_AHEAD = 8; // initial ceiling for tests
     uint256 constant BIRTH_WIDTH = 4;
     bytes32 constant BIRTH_ROOT = bytes32(uint256(0xAB1E5C4ED1234));
+    uint64 constant ORIGIN = 1000;  // the block the schedule begins
+    uint64 constant SEAT = 0x4e21;  // the named deploy seat x (the block the client read)
 
     function setUp() public {
         registry = new SuccessionRegistry();
@@ -54,7 +56,7 @@ contract SuccessionWalletTest is Test {
         // The deployment funder funds the deployment (stipend for the first signer rides this).
         vm.deal(ADDR0, 1 ether);
         vm.prank(ADDR0);
-        address payable walletAddr = payable(registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
+        address payable walletAddr = payable(registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
         wallet = SuccessionWallet(walletAddr);
     }
 
@@ -95,16 +97,16 @@ contract SuccessionWalletTest is Test {
         // and it pays its initial signer the stipend as usual. Fresh
         // signer so the balance check is isolated from setUp's wallet.
         address loner = vm.addr(0x10BE);
-        SerialWallet bare = new SerialWallet{value: STIPEND}(loner, STIPEND);
+        SerialWallet bare = new SerialWallet{value: STIPEND}(loner, STIPEND, 77);
         assertEq(bare.signer(), loner);
-        assertEq(bare.hdPathIndex(), 0);
+        assertEq(bare.hdPathIndex(), 77, "the seat is the named deploy block x");
         assertEq(loner.balance, STIPEND, "initial signer funded at deployment");
         assertEq(address(bare).balance, 0, "no surplus rides along");
     }
 
     // INTENT: prove the registry records creator -> wallet at deployment.
     function test_createWallet_recordsRegistryEntry() public view {
-        assertEq(registry.walletOf(firstSigner), address(wallet));
+        assertEq(registry.walletOf(ADDR0), address(wallet), "the registry records funder -> wallet");
     }
 
     // INTENT: prove the deployment funding splits correctly: the first signer
@@ -119,7 +121,7 @@ contract SuccessionWalletTest is Test {
     function test_revertIf_deployment_underfunded() public {
         vm.prank(ADDR0);
         vm.expectRevert();
-        registry.createWallet{value: 0.001 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
+        registry.createWallet{value: 0.001 ether}(firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
     }
 
     // INTENT: prove one creator address maps to one wallet — a second
@@ -127,7 +129,7 @@ contract SuccessionWalletTest is Test {
     function test_revertIf_doubleCreation() public {
         vm.prank(ADDR0);
         vm.expectRevert();
-        registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
+        registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
     }
 
     // ---------------------------------------------------------------
@@ -135,25 +137,30 @@ contract SuccessionWalletTest is Test {
     // ---------------------------------------------------------------
 
     // INTENT: prove one transact() through the composed wallet seats the
-    // successor and advances the index — same rotation semantics as the base.
+    // successor and sets the index to the rotation block — same rotation
+    // semantics as the base.
     function test_transact_seatsSuccessor() public {
+        vm.roll(77);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
         assertEq(wallet.signer(), secondSigner);
-        assertEq(wallet.hdPathIndex(), 1);
+        assertEq(wallet.hdPathIndex(), 77);
     }
 
     // INTENT: prove two successive rotations move the seat twice and the
-    // index reads 2 — the lineage walk works end-to-end.
-    function test_twoRotations_indexReadsTwo() public {
+    // index reads the second rotation's block — the lineage walk works
+    // end-to-end.
+    function test_twoRotations_indexReadsTheSecondBlock() public {
+        vm.roll(50);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
+        vm.roll(80);
         vm.prank(secondSigner);
         wallet.transact(VICTIM, 0, "", thirdSigner);
 
         assertEq(wallet.signer(), thirdSigner);
-        assertEq(wallet.hdPathIndex(), 2);
+        assertEq(wallet.hdPathIndex(), 80);
     }
 
     // INTENT: prove the composed wallet inherits the no-self-succession
@@ -304,7 +311,7 @@ contract SuccessionWalletTest is Test {
         wallet.transact(address(bomb), 0, abi.encodeWithSelector(Recipient.boom.selector), secondSigner);
 
         assertEq(wallet.signer(), secondSigner, "signer moved despite failed cargo");
-        assertEq(wallet.hdPathIndex(), indexBefore + 1, "index advanced despite failed cargo");
+        assertEq(wallet.hdPathIndex(), block.number, "index is the rotation block despite failed cargo");
         assertEq(secondSigner.balance, STIPEND, "stipend paid before the failing cargo");
     }
 
@@ -358,7 +365,7 @@ contract SuccessionWalletTest is Test {
         vm.prank(firstSigner);
         wallet.scrape(VICTIM);
 
-        assertEq(registry.walletOf(firstSigner), address(0), "wallet is unregistered");
+        assertEq(registry.walletOf(ADDR0), address(0), "wallet is unregistered");
     }
 
     // INTENT: prove the composed wallet's exit door opens only for the
@@ -394,7 +401,7 @@ contract SuccessionWalletTest is Test {
         wallet.scrape(beneficiary);
 
         assertEq(beneficiary.balance, 0.05 ether, "drained by the current signer");
-        assertEq(registry.walletOf(firstSigner), address(0), "unregistered despite rotations");
+        assertEq(registry.walletOf(ADDR0), address(0), "unregistered despite rotations");
     }
 
     // ---------------------------------------------------------------
@@ -412,7 +419,7 @@ contract SuccessionWalletTest is Test {
 
         assertEq(VICTIM.balance, 0, "nothing moved");
         assertEq(address(wallet).balance, 0, "still empty");
-        assertEq(registry.walletOf(firstSigner), address(0), "line removed even on empty exit");
+        assertEq(registry.walletOf(ADDR0), address(0), "line removed even on empty exit");
     }
 
     // INTENT: prove a topped-up treasury drains in full at exit —
@@ -445,7 +452,7 @@ contract SuccessionWalletTest is Test {
         wallet.scrape(VICTIM);
 
         assertEq(address(wallet).balance, 0, "nothing changed by the failed second exit");
-        assertEq(registry.walletOf(firstSigner), address(0), "still unregistered");
+        assertEq(registry.walletOf(ADDR0), address(0), "still unregistered");
     }
 
     // INTENT: document the post-exit state precisely: storage persists,
@@ -462,7 +469,7 @@ contract SuccessionWalletTest is Test {
 
         // Signer seat never rotated
         assertEq(wallet.signer(), firstSigner, "signer storage persists post-scrape");
-        assertEq(wallet.hdPathIndex(), 0, "index unmoved by exit");
+        assertEq(wallet.hdPathIndex(), SEAT, "index unmoved by exit");
 
         // Transact after scrape: the old signer could still rotate the corpse
         // (treasury empty; stipend unpaid — balance is 0). Record behavior.
@@ -503,14 +510,16 @@ contract SuccessionWalletTest is Test {
     // the other's signer and index untouched.
     function test_wallets_areIsolated() public {
         address secondKingdom = vm.addr(0x5EED);
-        vm.prank(ADDR0);
-        address payable w2 = payable(registry.createWallet{value: 0.03 ether}(secondKingdom, STIPEND, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
+        address otherFunder = makeAddr("otherFunder");
+        vm.deal(otherFunder, 1 ether);
+        vm.prank(otherFunder);
+        address payable w2 = payable(registry.createWallet{value: 0.03 ether}(secondKingdom, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
 
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
         // The first wallet's rotation does not affect the second wallet.
         assertEq(SuccessionWallet(w2).signer(), secondKingdom);
-        assertEq(SuccessionWallet(w2).hdPathIndex(), 0);
+        assertEq(SuccessionWallet(w2).hdPathIndex(), SEAT);
     }
 }

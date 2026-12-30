@@ -90,9 +90,11 @@ def main():
     crown = signer_of(rig, wallet)
     if crown != actors.king2.address.lower():
         rig.fail(f"crown did not pass to king2 ({crown})")
-    idx = index_of(rig, wallet)
-    if idx != "2":
-        rig.fail(f"hdPathIndex is {idx}, expected 2")
+    # the seat is the rotation block's height — nonzero, and the block the
+    # transact landed in
+    idx = int(index_of(rig, wallet))
+    if idx == 0 or idx != rig.w3.eth.block_number:
+        rig.fail(f"hdPathIndex is {idx}, expected the rotation block {rig.w3.eth.block_number}")
     k2bal = rig.delta(actors.king2)
     if k2bal != STIPEND:
         rig.fail(f"king2 delta {k2bal}, expected exactly STIPEND {STIPEND}")

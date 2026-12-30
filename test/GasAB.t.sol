@@ -31,8 +31,8 @@ contract GasABTest is Test {
 
     function setUp() public {
         vm.deal(address(this), 100 ether);
-        a = new WalletA{value: 1 ether}(currentSigner, STIPEND);
-        b = new SerialWallet{value: 1 ether}(currentSigner, STIPEND);
+        a = new WalletA{value: 1 ether}(currentSigner, STIPEND, 7);
+        b = new SerialWallet{value: 1 ether}(currentSigner, STIPEND, 7);
     }
 
     function test_succession_outcomes_match_baseline() public {

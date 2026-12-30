@@ -97,11 +97,12 @@ contract SerialWalletTest is Test {
     address VICTIM = makeAddr("victim");
 
     uint256 constant STIPEND = 0.015 ether;
+    uint64 constant SEAT = 0x4e21;  // the named deploy seat (the block x)
     SerialWallet wallet;
 
     function setUp() public {
         vm.deal(address(this), 10 ether);
-        wallet = new SerialWallet{value: STIPEND}(firstSigner, STIPEND);
+        wallet = new SerialWallet{value: STIPEND}(firstSigner, STIPEND, SEAT);
     }
 
     // ---------------------------------------------------------------
@@ -114,7 +115,40 @@ contract SerialWalletTest is Test {
         assertEq(firstSigner.balance, STIPEND, "initial signer holds the stipend");
         assertEq(address(wallet).balance, 0, "no surplus at deployment");
         assertEq(wallet.signer(), firstSigner);
-        assertEq(wallet.hdPathIndex(), 0);
+        assertEq(wallet.hdPathIndex(), SEAT, "the seat is the named deploy block x");
+    }
+
+    // INTENT: prove the constructor takes the seat height as a parameter and
+    // stores it as given — the client names x (the block it read before the
+    // deploy), the wallet records it, no block-clock read at birth.
+    function test_hdPathIndex_isTheNamedSeat() public {
+        vm.roll(999999);
+        SerialWallet named = new SerialWallet{value: STIPEND}(firstSigner, STIPEND, 12345);
+        assertEq(named.hdPathIndex(), 12345, "the seat is the named x, not block.number");
+    }
+
+    // INTENT: prove hdPathIndex is the seat's block height — after a
+    // rotation it equals the block the rotation landed in, not a count.
+    function test_hdPathIndex_isTheRotationBlock() public {
+        vm.deal(address(wallet), 0.1 ether);
+        vm.roll(500);
+        vm.prank(firstSigner);
+        wallet.transact(VICTIM, 0, "", secondSigner);
+        assertEq(wallet.hdPathIndex(), 500, "the seat is the rotation block's height");
+    }
+
+    // INTENT: prove the seat index follows the chain's clock: a rotation at a
+    // later block moves the seat to that later height (not height+1 by count).
+    function test_hdPathIndex_followsTheBlockClock() public {
+        vm.deal(address(wallet), 0.1 ether);
+        vm.roll(100);
+        vm.prank(firstSigner);
+        wallet.transact(VICTIM, 0, "", secondSigner);
+
+        vm.roll(900);
+        vm.prank(secondSigner);
+        wallet.transact(VICTIM, 0, "", thirdSigner);
+        assertEq(wallet.hdPathIndex(), 900, "the seat is the second rotation block");
     }
 
     // INTENT: prove a deployment that cannot cover its first stipend is
@@ -122,7 +156,7 @@ contract SerialWalletTest is Test {
     function test_revertIf_underfundedBirth() public {
         vm.deal(address(this), 0.001 ether);
         vm.expectRevert(SerialWallet.UnderFundedWallet.selector);
-        new SerialWallet{value: 0.001 ether}(firstSigner, 0.015 ether);
+        new SerialWallet{value: 0.001 ether}(firstSigner, 0.015 ether, SEAT);
     }
 
     // ---------------------------------------------------------------
@@ -130,14 +164,15 @@ contract SerialWalletTest is Test {
     // ---------------------------------------------------------------
 
     // INTENT: prove a successful transact() seats the named successor and
-    // advances hdPathIndex by exactly one — the rotation's two state effects.
+    // sets hdPathIndex to the rotation block — the rotation's two state effects.
     function test_transact_movesSigner_andIndex() public {
         vm.deal(address(wallet), 0.1 ether);
+        vm.roll(42);
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
 
         assertEq(wallet.signer(), secondSigner);
-        assertEq(wallet.hdPathIndex(), 1);
+        assertEq(wallet.hdPathIndex(), 42);
     }
 
     // INTENT: prove the rotation event SignerIsChanged() fires on every
@@ -179,7 +214,7 @@ contract SerialWalletTest is Test {
         wallet.transact(address(target), 0.01 ether, "", secondSigner);
 
         assertEq(wallet.signer(), secondSigner, "rotation stands despite failed cargo");
-        assertEq(wallet.hdPathIndex(), 1, "index advanced despite failed cargo");
+        assertEq(wallet.hdPathIndex(), block.number, "index is the rotation block despite failed cargo");
         assertEq(secondSigner.balance, STIPEND, "stipend paid before the failing cargo");
         assertEq(address(wallet).balance, 0.1 ether - STIPEND, "cargo value stayed home");
     }
@@ -317,7 +352,7 @@ contract SerialWalletTest is Test {
         assertEq(secondSigner.balance, STIPEND, "stipend paid from post-call balance");
         assertEq(address(wallet).balance, 0.5 ether - STIPEND, "remainder stays in wallet");
         assertEq(wallet.signer(), secondSigner);
-        assertEq(wallet.hdPathIndex(), 1);
+        assertEq(wallet.hdPathIndex(), block.number);
     }
 
     function test_partialRefuel_paysWhatArrived() public {
@@ -372,7 +407,7 @@ contract SerialWalletTest is Test {
         // poisoner refuels then reverts its own frame: the wallet keeps the
         // refuel, announces the failure, and still completes the succession.
         assertEq(wallet.signer(), thirdSigner, "rotation stands through a poisoned refuel");
-        assertEq(wallet.hdPathIndex(), 2, "index advanced through the poison");
+        assertEq(wallet.hdPathIndex(), block.number, "index is the block through the poison");
     }
 
     // ---------------------------------------------------------------

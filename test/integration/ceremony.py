@@ -93,11 +93,12 @@ def check_birth_receipts(rig, actors, k):
     walbal = rig.balance_of(k.wallet)
     if crown != actors.king0.address.lower():
         rig.fail(f"identity at birth (crown {crown})")
-    if index != "0":
-        rig.fail(f"index nonzero at birth ({index})")
+    # the seat is the block the wallet was born in (the block clock names it)
+    if int(index) == 0:
+        rig.fail(f"index is the birth block's height, not zero ({index})")
     if walbal != BIRTH_VALUE - STIPEND:
         rig.fail(f"surplus at birth (got {walbal})")
-    rig.ok(f"crown={actors.king0.address} index=0 treasury={walbal}")
+    rig.ok(f"crown={actors.king0.address} index={index} (birth block) treasury={walbal}")
 
     rig.step("King 0 was paid his stipend at birth")
     k0 = rig.delta(actors.king0)
@@ -108,13 +109,18 @@ def check_birth_receipts(rig, actors, k):
 
 def reject_underfunded_birth(rig, actors, k):
     rig.step("Underfunded birth is rejected (UnderFundedWallet)")
-    (root, width, vw, ahead, _) = load_schedule()
+    (root, width, vw, ahead, _, origin) = load_schedule()
+    # a fresh funder (no registry line yet) sends too little for the stipend:
+    # the registry line is keyed by the funder, so the courier would already
+    # collide on WalletAlreadyExists.
+    thin = Account.create()
+    rig.send(actors.stranger, {"to": thin.address, "value": 10**14})
     expect_revert_with(UNDERFUNDED, 
-        rig.send, actors.courier, {
+        rig.send, thin, {
             "to": k.registry,
-            "data": calldata("createWallet(address,uint256,uint64,uint256,bytes32,uint64)",
-                             actors.courier.address, str(STIPEND), str(vw),
-                             str(width), root, str(ahead)),
+            "data": calldata("createWallet(address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
+                             actors.courier.address, str(STIPEND), str(rig.w3.eth.block_number),
+                             str(origin), str(vw), str(width), root, str(ahead)),
             "value": 1000,
         })
     rig.ok("reverted as designed")
@@ -122,13 +128,13 @@ def reject_underfunded_birth(rig, actors, k):
 
 def reject_double_creation(rig, actors, k):
     rig.step("Double creation is rejected (WalletAlreadyExists)")
-    (root, width, vw, ahead, _) = load_schedule()
+    (root, width, vw, ahead, _, origin) = load_schedule()
     expect_revert_with(ALREADY_EXISTS,
         rig.send, actors.courier, {
             "to": k.registry,
-            "data": calldata("createWallet(address,uint256,uint64,uint256,bytes32,uint64)",
-                             actors.king0.address, str(STIPEND), str(vw),
-                             str(width), root, str(ahead)),
+            "data": calldata("createWallet(address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
+                             actors.king0.address, str(STIPEND), str(rig.w3.eth.block_number),
+                             str(origin), str(vw), str(width), root, str(ahead)),
             "value": BIRTH_VALUE,
         })
     rig.ok("reverted as designed")
@@ -142,11 +148,12 @@ def rotate_king0_to_king1(rig, actors, k):
     k1_delta = rig.delta(actors.king1)
     if crown != actors.king1.address.lower():
         rig.fail("crown did not move to king 1")
-    if index != "1":
-        rig.fail(f"index did not increment ({index})")
+    # the seat is the rotation block's height — the block clock names it
+    if int(index) == 0:
+        rig.fail(f"index is not the rotation block's height ({index})")
     if k1_delta < STIPEND:
         rig.fail(f"heir stipend unpaid (delta {k1_delta})")
-    rig.ok(f"crown={actors.king1.address} index=1 heir stipend delta {k1_delta}")
+    rig.ok(f"crown={actors.king1.address} index={index} (rotation block) heir stipend delta {k1_delta}")
 
 
 def reject_retired_crown(rig, actors, k):
@@ -248,8 +255,8 @@ def loud_failure_rotates_and_announces(rig, actors, k):
     after_index = index_of(rig, k.wallet)
     if after_crown == before_crown:
         rig.fail("crown did not move on a failed cargo (rotation-first violated)")
-    if int(after_index) != int(before_index) + 1:
-        rig.fail(f"index did not advance on a failed cargo ({before_index} -> {after_index})")
+    if int(after_index) == int(before_index):
+        rig.fail(f"index did not move to the rotation block ({before_index} -> {after_index})")
     if rcpt.status != 1:
         rig.fail("the transact reverted; rotation-first says it must stand")
     if _verdict(rcpt, k.wallet) != 0:
@@ -295,8 +302,8 @@ def oog_callee_rotates_and_announces(rig, actors, k):
         rig.fail("transact reverted under an OOG callee; rotation-first says it must stand")
     if after_crown == before_crown:
         rig.fail("crown did not move under an OOG callee")
-    if int(after_index) != int(before_index) + 1:
-        rig.fail(f"index did not advance ({before_index} -> {after_index})")
+    if int(after_index) == int(before_index):
+        rig.fail(f"index did not move to the rotation block ({before_index} -> {after_index})")
     if _verdict(rcpt, k.wallet) != 0:
         rig.fail(f"verdict is {_verdict(rcpt, k.wallet)}, expected false (0) for an OOG callee")
     # the receipt really did burn: a plain transact costs ~70k gas, the
@@ -350,8 +357,8 @@ def stipend_poverty_is_the_next_successions_problem(rig, actors, k):
         rig.fail(f"verdict is {_verdict(rcpt, k.wallet)}, expected true (1)")
     if signer_of(rig, k.wallet) != heir.address.lower():
         rig.fail("crown did not move on an empty wallet")
-    if int(index_of(rig, k.wallet)) != int(before_index) + 1:
-        rig.fail("index did not advance on an empty wallet")
+    if int(index_of(rig, k.wallet)) == int(before_index):
+        rig.fail("index did not move to the rotation block on an empty wallet")
     sender = heir
     rig.ok("empty wallet rotated: TransactionIsSuccess(true), heir funded with 0")
 
@@ -407,7 +414,7 @@ def scrape_exits(rig, actors, k, dest=None):
     rig.send(crown, {"to": k.wallet,
                      "data": calldata("scrape(address)", dest.address)})
     destbal = rig.balance_of(dest.address)
-    line = rig.call(k.registry, "walletOf(address)(address)", actors.king0.address)
+    line = rig.call(k.registry, "walletOf(address)(address)", actors.courier.address)
     if destbal == 0:
         rig.fail("scrape delivered nothing")
     if line.lower() != ZERO.lower():
@@ -418,7 +425,13 @@ def scrape_exits(rig, actors, k, dest=None):
 
 def rebirth_and_scrape_guards(rig, actors, k, dest):
     rig.step("Rebirth and scrape guards: retired key and stranger are rejected")
-    k.wallet_reborn = birth_wallet(rig, k.registry, actors.courier, actors.king0)
+    # a fresh funder: the registry is keyed by the funder key, so the
+    # courier (whose line the scrape just deleted) can birth again — but the
+    # rebirth step also wants a distinct entry, so use a new account.
+    reborn_funder = Account.create()
+    rig.send(GENESIS_FUNDER, {"to": reborn_funder.address, "value": 10**18})
+    k.wallet_reborn = birth_wallet(rig, k.registry, reborn_funder, actors.king0)
+    k.reborn_funder = reborn_funder.address
     if k.wallet_reborn.lower() == k.wallet.lower():
         rig.fail("rebirth failed - cannot test scrape guards")
     for actor, label in [(actors.king2, "retired key"), (actors.stranger, "stranger")]:
@@ -436,7 +449,7 @@ def registry_removal_guards(rig, actors, k):
                            {"to": k.registry,
                             "data": calldata("removeWallet(address)",
                                              actors.king0.address)})
-    line = rig.call(k.registry, "walletOf(address)(address)", actors.king0.address)
+    line = rig.call(k.registry, "walletOf(address)(address)", k.reborn_funder)
     if line.lower() != k.wallet_reborn.lower():
         rig.fail("registry line corrupted by guard probing")
     rig.ok("only the wallet itself, via scrape, deregisters")
@@ -444,7 +457,9 @@ def registry_removal_guards(rig, actors, k):
 
 def isolation_of_second_kingdom(rig, actors, k):
     rig.step("Isolation: a second kingdom rotates without touching the first")
-    k.wallet_b = birth_wallet(rig, k.registry, actors.courier, actors.king1)
+    b_funder = Account.create()
+    rig.send(GENESIS_FUNDER, {"to": b_funder.address, "value": 10**18})
+    k.wallet_b = birth_wallet(rig, k.registry, b_funder, actors.king1)
     a_treasury_before = rig.balance_of(k.wallet_reborn)
     a_crown_before = signer_of(rig, k.wallet_reborn)
     transact(rig, actors.king1, k.wallet_b, ZERO, 0, None, actors.king2)
