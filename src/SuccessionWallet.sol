@@ -67,32 +67,4 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
         maxHeightAhead = newMax;
     }
 
-    // --------------------------------------------------------------------
-    // transactWithGraftedRoot (piggybacked serialRoot renewal)  
-    //
-    // A web3 plugin grafts freshly mined addresses onto the 
-    // serialRoot off-chain (computeRoot via a SerialRootBuilder).  
-    // For simplicity, we made the SuccessorRegistry a SerialRootBuilder.
-
-    /// @notice transact AND install
-    ///         an after-graft root.
-    /// @param to          payment recipient (as transact)
-    /// @param value       payment amount (as transact)
-    /// @param data        payment calldata (as transact)
-    /// @param nextSigner the fresh signer heir (as transact)
-    /// @param scheduleWidth_ leaf-count of the after-graft tree
-    /// @param serialRoot_     the after-graft vanilla Merkle root
-    function transactWithGraftedRoot(
-        address to,
-        uint256 value,
-        bytes calldata data,
-        address nextSigner,
-        uint256 scheduleWidth_,
-        bytes32 serialRoot_
-    ) external {
-        serialRoot = serialRoot_;
-        scheduleWidth = scheduleWidth_;
-        transact(to, value, data, nextSigner);
-
-    }
 }

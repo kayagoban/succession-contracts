@@ -13,7 +13,7 @@
 #   [6/7] coronation.py       the SignerIsChanged announcement + eth_getLogs
 #   [7/7] message_lane.py     the serial message lane (SerialSigner): the
 #                             vanilla schedule root, leaf-window binding, height
-#                             binding, ceiling, graft renewal, stale window, window math
+#                             binding, ceiling, stale window, window math
 #
 # Requirements: foundry (anvil, cast, forge), python3 with web3 + eth-account
 # (+ eth-utils / eth-abi), and the repo's lib/ populated (forge install).

@@ -13,11 +13,9 @@ the mock message lane), then, all inside the schedule's 8 windows:
      is refused
   5. the ceiling: a height > now + maxHeightAhead is refused; tightening the
      ceiling to 0 kills the pending look-ahead while height == now verifies
-  6. schedule renewal: transactWithGraftedRoot installs a fresh root, and the
-     new tree verifies while the old-root blob is dead
-  7. a stale window dies: after rolling the chain past the window, the blob
+  6. a stale window dies: after rolling the chain past the window, the blob
      is refused (replay dead by physics)
-  8. window arithmetic: windowOf / windowStart round-trip at the boundaries
+  7. window arithmetic: windowOf / windowStart round-trip at the boundaries
 
 The blob is built by the Python oracle (test/integration/schedule.py), an
 independent reading of the dialect — the suite's point is to catch drift.
@@ -34,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from actors import Actors, GENESIS_FUNDER
 from rig import Rig, rpc_from_argv
-from common import (calldata, load_schedule, expect_revert_with, ZERO)
-from schedule import build_schedule, proof_for
+from common import (calldata, load_schedule, expect_revert_with)
+from schedule import proof_for
 
 # the mock message-lane mnemonic the schedule fixture was mined from
 # (succession-plugin/src/mock-device.js MOCK_MNEMONIC — disposable test
@@ -181,44 +179,15 @@ def main():
         rig.fail("height==now blob did not verify at ceiling 0")
     rig.ok("height == now verifies at ceiling 0")
 
-    # --- 6. schedule renewal: transactWithGraftedRoot installs a fresh root
-    rig.step("6. Schedule renewal: transactWithGraftedRoot installs a fresh root")
-    # a brand-new schedule: the same 8 addresses in a rotated order (a
-    # replacement tree, not an append). The new root must be what proves.
-    shuffled = [addrs[(i + 1) % width] for i in range(width)]
-    new_root, new_leaves = build_schedule(shuffled)
-    if new_root == root:
-        rig.fail("shuffled schedule produced the same root")
-    # the crown grafts the new root and rotates to king1 in one call
-    rig.send(actors.king0, {
-        "to": wallet,
-        "data": calldata("transactWithGraftedRoot(address,uint256,bytes,address,uint256,bytes32)",
-                         ZERO, "0", "0x", actors.king1.address,
-                         str(width), "0x" + new_root.hex()),
-    })
-    live_root = rig.call(wallet, "serialRoot()(bytes32)").lower()
-    if live_root != "0x" + new_root.hex():
-        rig.fail(f"serialRoot after graft is {live_root}, expected 0x{new_root.hex()}")
-    # the OLD-root blob is now dead (the root it proved against is gone)
-    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, now_blob)
-    # a blob for the NEW tree at cur_window verifies
-    new_sibs = proof_for(new_leaves, cur_window)
-    new_acct = Account.from_key(HDPath(MESSAGE_LANE + str(idx_of(addrs, shuffled[cur_window]))).derive(seed))
-    new_sig = sign_digest(new_acct, digest(now_h, message))
-    new_blob = blob_tuple(now_h, new_acct.address, new_sig, cur_window, width, new_sibs)
-    if not verify_call(rig, wallet, message, new_blob):
-        rig.fail("new-root blob did not verify after the graft")
-    rig.ok("graft installed the new root; the new tree verifies, the old root is dead")
-
-    # --- 7. stale window: roll past the window and the blob dies
-    rig.step("7. Stale window: the blob dies after its window closes")
+    # --- 6. stale window: roll past the window and the blob dies
+    rig.step("6. Stale window: the blob dies after its window closes")
     stale_height = deploy_height + (WINDOW + 5) * validity_window + 1
     rig.mine_to(stale_height)
-    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, new_blob)
+    expect_revert_with(BAD_BLOB, verify_call, rig, wallet, message, blob)
     rig.ok("stale-window blob rejected after its window closed")
 
-    # --- 8. window arithmetic
-    rig.step("8. Window arithmetic: windowOf / windowStart round-trip")
+    # --- 7. window arithmetic
+    rig.step("7. Window arithmetic: windowOf / windowStart round-trip")
     w_said = int(rig.call(wallet, "windowOf(uint64)(uint64)", str(stale_height)))
     want = (stale_height - deploy_height) // validity_window
     if w_said != want:
@@ -231,13 +200,6 @@ def main():
     print()
     print("INTEGRATION PASS: the serial message lane holds on live localnet")
     return 0
-
-
-def idx_of(addrs, addr):
-    for i, a in enumerate(addrs):
-        if a.lower() == addr.lower():
-            return i
-    raise ValueError(f"{addr} not in addrs")
 
 
 if __name__ == "__main__":

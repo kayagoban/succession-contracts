@@ -48,8 +48,8 @@ pragma solidity ^0.8.24;
   The height travels inside the signed digest, so a blob stolen from
   block N cannot be replayed at block N+k (replay dead by physics).
 
-  Root renewal rides grafting: transactWithGraftedRoot installs a freshly
-  mined schedule's root. A longer schedule is re-mined whole, never extended.
+  The schedule is fixed once inscribed: a longer schedule is re-mined
+  whole, never extended.
 
   Identity-not-authority: these signatures attest identity only. Spending
   authority lives exclusively in transact() under the succession schedule.

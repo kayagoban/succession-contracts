@@ -130,7 +130,7 @@ It boots a fresh anvil, runs `forge test`, then every scenario:
 | `test/integration/refuel.py` | refuel-during-transact: an empty wallet, a funded signer, a Refueler target that bounces the cargo back mid-tx |
 | `test/integration/sovereign_exit.py` | the registry-free `SerialWallet` exit: scrape to a destination, repeatable, foreign scrape refused |
 | `test/integration/coronation.py` | the `SignerIsChanged()` announcement: exactly one per rotation, and the `eth_getLogs` watcher read finds them |
-| `test/integration/message_lane.py` | the `SerialSigner` story: a blob over the vanilla schedule root verifies; wrong leafIndex / wrong height / wrong signer refused; the ceiling; `transactWithGraftedRoot` renewal; stale-window death; window arithmetic |
+| `test/integration/message_lane.py` | the `SerialSigner` story: a blob over the vanilla schedule root verifies; wrong leafIndex / wrong height / wrong signer refused; the ceiling; stale-window death; window arithmetic |
 
 Supporting files: `test/integration/rig.py` (chain plumbing, step ledger,
 deploy), `test/integration/actors.py` (deterministic actors — anvil's
