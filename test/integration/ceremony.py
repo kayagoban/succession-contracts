@@ -118,8 +118,8 @@ def reject_underfunded_birth(rig, actors, k):
     expect_revert_with(UNDERFUNDED, 
         rig.send, thin, {
             "to": k.registry,
-            "data": calldata("createWallet(address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
-                             actors.courier.address, str(STIPEND), str(rig.w3.eth.block_number),
+            "data": calldata("createWallet(address,address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
+                             thin.address, actors.courier.address, str(STIPEND), str(rig.w3.eth.block_number),
                              str(origin), str(vw), str(width), root, str(ahead)),
             "value": 1000,
         })
@@ -132,8 +132,8 @@ def reject_double_creation(rig, actors, k):
     expect_revert_with(ALREADY_EXISTS,
         rig.send, actors.courier, {
             "to": k.registry,
-            "data": calldata("createWallet(address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
-                             actors.king0.address, str(STIPEND), str(rig.w3.eth.block_number),
+            "data": calldata("createWallet(address,address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
+                             actors.courier.address, actors.king0.address, str(STIPEND), str(rig.w3.eth.block_number),
                              str(origin), str(vw), str(width), root, str(ahead)),
             "value": BIRTH_VALUE,
         })

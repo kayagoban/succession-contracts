@@ -85,25 +85,30 @@ def deploy_registry(rig, deployer):
     return rig.deploy("src/SuccessionRegistry.sol", "SuccessionRegistry", deployer)
 
 
-def birth_wallet(rig, registry, funder, first_signer, value=BIRTH_VALUE):
-    """funder calls registry.createWallet(first_signer, ...); returns the wallet.
+def birth_wallet(rig, registry, courier, first_signer, registry_key=None,
+                 value=BIRTH_VALUE):
+    """courier calls registry.createWallet(registry_key, first_signer, ...).
 
-    The registry is keyed by the funder key (family-independent recovery);
+    The registry is keyed by the EXPLICIT registry_key — the pointer address
+    the mnemonic's canonical HDPath m/44'/60'/0'/0/0 derives. It is not the
+    courier (msg.sender) who pays the tx. Default: same as the courier (a
+    localnet convenience — callers wanting the wild split pass a distinct key).
     scheduleOrigin is the block the schedule begins, taken from the fixture
     (its leaves are mined at windowStart(i) = origin + i*validityWindow).
     The seat x is the block the client read — a separate, named parameter.
     """
     (root, width, validity_window, max_ahead, _addrs, origin) = load_schedule()
     seat = rig.w3.eth.block_number  # the named deploy seat x (the block the client read)
-    rig.send(funder, {
+    key = registry_key or courier.address
+    rig.send(courier, {
         "to": registry,
         "data": calldata(
-            "createWallet(address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
-            first_signer.address, str(STIPEND), str(seat), str(origin),
+            "createWallet(address,address,uint256,uint64,uint64,uint64,uint256,bytes32,uint64)",
+            key, first_signer.address, str(STIPEND), str(seat), str(origin),
             str(validity_window), str(width), root, str(max_ahead)),
         "value": value,
     })
-    return rig.call(registry, "walletOf(address)(address)", funder.address)
+    return rig.call(registry, "walletOf(address)(address)", key)
 
 
 def transact(rig, sender, wallet, to, value, data, successor):

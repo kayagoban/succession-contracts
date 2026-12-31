@@ -23,7 +23,8 @@ contract SuccessionWalletTest is Test {
     uint256 constant KEY3 = 0xD0D;   // third signer
     uint256 constant TRASH_PK = 0x7A5113E5; // nobody, for negative caller tests
 
-    address constant ADDR0 = address(0xa11ce);
+    address constant ADDR0 = address(0xa11ce);           // the courier: pays + sends createWallet
+    address constant REGISTRY_KEY = address(0x9e1e);     // the pointer: mnemonic's 44'/60'/0'/0/0
     address constant VICTIM = address(0xEA11BEEF);
 
     SuccessionRegistry registry;
@@ -56,7 +57,7 @@ contract SuccessionWalletTest is Test {
         // The deployment funder funds the deployment (stipend for the first signer rides this).
         vm.deal(ADDR0, 1 ether);
         vm.prank(ADDR0);
-        address payable walletAddr = payable(registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
+        address payable walletAddr = payable(registry.createWallet{value: 0.03 ether}(REGISTRY_KEY, firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
         wallet = SuccessionWallet(walletAddr);
     }
 
@@ -104,9 +105,12 @@ contract SuccessionWalletTest is Test {
         assertEq(address(bare).balance, 0, "no surplus rides along");
     }
 
-    // INTENT: prove the registry records creator -> wallet at deployment.
+    // INTENT: prove the registry records the EXPLICIT registry key -> wallet
+    // at deployment (the key is the mnemonic's 44'/60'/0'/0/0 pointer,
+    // not the courier who sent the tx).
     function test_createWallet_recordsRegistryEntry() public view {
-        assertEq(registry.walletOf(ADDR0), address(wallet), "the registry records funder -> wallet");
+        assertEq(registry.walletOf(REGISTRY_KEY), address(wallet), "the registry records registryKey -> wallet");
+        assertEq(registry.walletOf(ADDR0), address(0), "the courier (msg.sender) is not a registry key");
     }
 
     // INTENT: prove the deployment funding splits correctly: the first signer
@@ -121,7 +125,7 @@ contract SuccessionWalletTest is Test {
     function test_revertIf_deployment_underfunded() public {
         vm.prank(ADDR0);
         vm.expectRevert();
-        registry.createWallet{value: 0.001 ether}(firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
+        registry.createWallet{value: 0.001 ether}(REGISTRY_KEY, firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
     }
 
     // INTENT: prove one creator address maps to one wallet — a second
@@ -129,7 +133,7 @@ contract SuccessionWalletTest is Test {
     function test_revertIf_doubleCreation() public {
         vm.prank(ADDR0);
         vm.expectRevert();
-        registry.createWallet{value: 0.03 ether}(firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
+        registry.createWallet{value: 0.03 ether}(REGISTRY_KEY, firstSigner, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD);
     }
 
     // ---------------------------------------------------------------
@@ -365,7 +369,7 @@ contract SuccessionWalletTest is Test {
         vm.prank(firstSigner);
         wallet.scrape(VICTIM);
 
-        assertEq(registry.walletOf(ADDR0), address(0), "wallet is unregistered");
+        assertEq(registry.walletOf(REGISTRY_KEY), address(0), "wallet is unregistered");
     }
 
     // INTENT: prove the composed wallet's exit door opens only for the
@@ -401,7 +405,7 @@ contract SuccessionWalletTest is Test {
         wallet.scrape(beneficiary);
 
         assertEq(beneficiary.balance, 0.05 ether, "drained by the current signer");
-        assertEq(registry.walletOf(ADDR0), address(0), "unregistered despite rotations");
+        assertEq(registry.walletOf(REGISTRY_KEY), address(0), "unregistered despite rotations");
     }
 
     // ---------------------------------------------------------------
@@ -419,7 +423,7 @@ contract SuccessionWalletTest is Test {
 
         assertEq(VICTIM.balance, 0, "nothing moved");
         assertEq(address(wallet).balance, 0, "still empty");
-        assertEq(registry.walletOf(ADDR0), address(0), "line removed even on empty exit");
+        assertEq(registry.walletOf(REGISTRY_KEY), address(0), "line removed even on empty exit");
     }
 
     // INTENT: prove a topped-up treasury drains in full at exit —
@@ -452,7 +456,7 @@ contract SuccessionWalletTest is Test {
         wallet.scrape(VICTIM);
 
         assertEq(address(wallet).balance, 0, "nothing changed by the failed second exit");
-        assertEq(registry.walletOf(ADDR0), address(0), "still unregistered");
+        assertEq(registry.walletOf(REGISTRY_KEY), address(0), "still unregistered");
     }
 
     // INTENT: document the post-exit state precisely: storage persists,
@@ -513,7 +517,7 @@ contract SuccessionWalletTest is Test {
         address otherFunder = makeAddr("otherFunder");
         vm.deal(otherFunder, 1 ether);
         vm.prank(otherFunder);
-        address payable w2 = payable(registry.createWallet{value: 0.03 ether}(secondKingdom, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
+        address payable w2 = payable(registry.createWallet{value: 0.03 ether}(secondKingdom, secondKingdom, STIPEND, SEAT, ORIGIN, BIRTH_WINDOW, BIRTH_WIDTH, BIRTH_ROOT, MAX_AHEAD));
 
         vm.prank(firstSigner);
         wallet.transact(VICTIM, 0, "", secondSigner);
