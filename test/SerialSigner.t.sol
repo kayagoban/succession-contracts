@@ -228,6 +228,27 @@ contract SerialSignerTest is Test {
         ext.isValidSerialSignature(message, blob);
     }
 
+    function test_wrongSigner_correctDigest_reverts() public {
+        // Everything in the blob is honest -- right height, right window,
+        // right leafIndex, right width, right siblings, right serialKey --
+        // except the signature was made by a private key that is NOT the
+        // schedule key. ECDSA.recover returns the foreign key's address,
+        // which does not equal blob.serialKey, so the verifier must revert.
+        bytes32 message = keccak256("please-sign");
+        SerialSigner.SerialBlob memory blob = _blobFor(3, message, 0);
+
+        uint256 foreignSk = uint256(keccak256(abi.encode("not-a-serial-key")));
+        address foreign = vm.addr(foreignSk);
+        assertTrue(foreign != blob.serialKey, "fixture sanity: foreign key differs");
+        assertTrue(foreign != vm.addr(uint256(keccak256(abi.encode("serial-key", 3)))), "fixture sanity: not the window key");
+
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(foreignSk, ext.serialDigest(blob.height, message));
+        blob.signature = abi.encodePacked(r, s, v);
+
+        vm.expectRevert(SerialSigner.BadBlobFormat.selector);
+        ext.isValidSerialSignature(message, blob);
+    }
+
     function test_wrong_signer_reverts() public {
         bytes32 message = keccak256("please-sign");
         SerialSigner.SerialBlob memory blob = _blobFor(3, message, 0);
