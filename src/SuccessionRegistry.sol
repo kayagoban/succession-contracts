@@ -40,9 +40,11 @@ contract SuccessionRegistry is SerialRootBuilder {
     ///         key. One live wallet per registry key.
     function createWallet(
         address registryKey,   // the pointer: the mnemonic's m/44'/60'/0'/0/0 address
-        address firstSigner,   // the seat at m/44'/60'/235711'/0/<hdPathIndex>
+        address firstSigner,   // the first key in the committed list
         uint256 stipend,       // delivery gas money handed to each successor key
+        bytes32 transactionRoot, // commits to every key this wallet will ever use
         uint64 hdPathIndex,    // the named deploy seat x — the block the client read
+        uint32 blockOrigin,    // the block height read at deployment — the family segment
         uint64 scheduleOrigin, // the block at which the schedule begins
         uint64 validityWindow, // blocks a message signature stays valid
         uint256 scheduleWidth, // leaf-count of the mined schedule tree
@@ -58,8 +60,9 @@ contract SuccessionRegistry is SerialRootBuilder {
         // mined schedule rides alongside: the wallet is deployed complete,
         // its message-key tree inscribed from the first block.
         SuccessionWallet w = (new SuccessionWallet){value: msg.value}(
-            firstSigner, registryKey, stipend, hdPathIndex, scheduleOrigin,
-            validityWindow, scheduleWidth, scheduleRoot, maxHeightAhead);
+            firstSigner, registryKey, stipend, transactionRoot, hdPathIndex,
+            blockOrigin, scheduleOrigin, validityWindow, scheduleWidth,
+            scheduleRoot, maxHeightAhead);
         walletOf[registryKey] = address(w);
         return address(w);
     }

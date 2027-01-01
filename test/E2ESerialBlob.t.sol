@@ -58,7 +58,7 @@ contract E2ESerialBlobTest is Test {
         // (an explicit parameter now — not block.number).
         vm.roll(deploy);
         SuccessionWallet w = new SuccessionWallet(
-            address(0x22), address(this), 0, uint64(deploy), uint64(deploy), uint64(vw), uint256(vm.parseJsonUint(json, ".width")), root, 50400);
+            address(0x22), address(this), 0, bytes32(0), uint64(deploy), uint32(deploy), uint64(deploy), uint64(vw), uint256(vm.parseJsonUint(json, ".width")), root, 50400);
 
         // The height the fixture signed at.
         vm.roll(height);

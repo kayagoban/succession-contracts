@@ -23,11 +23,14 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
     address immutable registryKey; // the pointer: the registry's lookup entry (mnemonic m/44'/60'/0'/0/0)
 
     constructor(
-        address firstSigner,   // the seat at m/44'/60'/235711'/0/<hdPathIndex_>
+        address firstSigner,   // first key in the committed list
         address registryKey_,  // the registry's lookup entry: the pointer (mnemonic's m/44'/60'/0'/0/0)
         uint256 stipend_,      // delivery gas money handed to each successor key
+        bytes32 transactionRoot_, // commits to every key this wallet will ever use
         uint64 hdPathIndex_,   // the named deploy seat x — the block the
                                // client read before drafting the deploy
+        uint32 blockOrigin_,   // the block height read at deployment — the
+                               // family segment of the derivation
         uint64 scheduleOrigin_,// the block at which the schedule begins
         uint64 validityWindow_,// blocks a message signature stays valid
                                // (chosen per chain so the window holds
@@ -37,7 +40,7 @@ contract SuccessionWallet is SerialWallet, SerialSigner {
         uint64 maxHeightAhead_ // initial ceiling: how far ahead of
                                // the current block a message may name
                                // its height (blocks)
-    ) payable SerialWallet(firstSigner, stipend_, hdPathIndex_)
+    ) payable SerialWallet(firstSigner, transactionRoot_, stipend_, blockOrigin_)
         SerialSigner(
             scheduleOrigin_, // the block at which the schedule begins
             validityWindow_,

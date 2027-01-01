@@ -41,33 +41,35 @@ builder's correctness is checked against it, never trusted apart from it.
 Also owns `verifyMinedArtifact`, the cheap on-chain spot-check of a mined
 artifact.
 
-**`src/SerialWallet.sol`** *(abstract)* — the base wallet: one lineage, one
-door. Each spend rotates the signer to a fresh, device-derived successor.
-Nothing here knows how keys are deployed; a subclass supplies the derivation.
-`transact()` is **rotation-first** (Dec 26 redesign; the one-sentence law:
-nothing after the demotion can revert the demotion): checks (caller is
-signer, successor ≠ signer), then the demotion is unconditional —
-`signer = nextSigner`, `SignerIsChanged()`, `hdPathIndex = block.number` — then the
-stipend is delivered to the successor before the cargo call, then the cargo
-runs under a gas budget of `gas() − EPILOGUE_RESERVE` (1,510: 1.5× the LOG2
-cost of the single verdict event, so no callee can starve the announcement),
-and the outcome is announced as **`TransactionIsSuccess(bool)`** (one LOG2,
-no indexed args, the verdict in the data word; the exactly-one invariant is
-tautological — one event per transact that reaches the cargo call). A
-failed cargo leaves the value in the wallet, held by the successor. Every
-attempt consumes one rotation, success or not.
+**`src/SerialWallet.sol`** *(abstract)* — the base wallet: one lineage, two
+doors. The key in charge spends until its owner decides to hand over.
+
+- `transact(to, value, data)` is the plain spend: the caller must be the
+  signer, the call is a normal `call`, and a failed cargo reverts the whole
+  transaction. No proof is checked, no rotation happens — the key stays in
+  charge, so the spend is cheap.
+- `lock(nextSigner, proof)` is the handover: the signer names its successor
+  and proves the successor is the next key in the committed list
+  (`transactionRoot`, a Merkle root over every key the wallet will ever use,
+  each entry hashed with its position). The proof fails (`BadProof`) unless
+  `nextSigner` sits at `hdPathIndex + 1`; on success `signer = nextSigner`,
+  `hdPathIndex` advances, the stipend is delivered to the successor, and
+  `SignerIsChanged()` is emitted. The successor cannot be any address: it must
+  be the committed leaf at the next position.
+
+`blockOrigin` is the block height read at deployment — the *family* segment of
+the derivation `m/44'/60'/235711'/blockOrigin'/<hdPathIndex>`. Two wallets
+from one seed get different family segments, so the same leaf index names a
+different key in each; the counter alone cannot make a seat unique.
+`setStipend` and `scrape` are the signer's other doors.
 
 **`src/SuccessionWallet.sol`** — the deployable wallet, composing the
-schedule with the rotation wallet at one address, deployed through the registry.
-State is one address and one counter, packed in a single storage slot.
-`transact()` is the only function that moves funds, and it is payable: the
-current signer names the destination, value, calldata, and the successor.
-Authentication is possession: `msg.sender` is both the authorization and the
-rotation — one key, one spend. The signer seat moves *before* the external
-call executes, so a reentrant call from the callee meets the new signer, not
-the old one; and because rotation is first, that move stands even when the
-cargo call fails. The wallet accepts creation only from the registry, whose
-address is hardcoded.
+schedule with the wallet at one address, deployed through the registry.
+State is the signer, the position counter `hdPathIndex`, the immutable
+`transactionRoot` and `blockOrigin`. `transact()` is the plain spend and
+`lock()` the handover (see SerialWallet above); the registry records the
+wallet under its pointer key. The schedule half adds the message-key
+verification and its ceiling.
 
 **`src/SuccessionRegistry.sol`** — deploys wallets and stores one lookup:
 creator's address → wallet address. Anyone can find their wallet by asking

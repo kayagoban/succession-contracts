@@ -1,33 +1,45 @@
-// A: an independent hand-written clone of the rotation wallet, kept
-// deliberately separate from src/: if the wallet's succession behavior
-// ever drifts from its own baseline, the differential test names it.
-// Semantics mirror SerialWallet.sol exactly — rotation-first, stipend
-// before cargo, TransactionIsSuccess event, EPILOGUE_RESERVE.
+// Baseline twin of SerialWallet: same two doors, written separately,
+// so a drift in the production wallet shows up as a disagreement.
 pragma solidity ^0.8.24;
-import {ECDSA} from "../lib/openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
+
+import {MerkleProof} from "../lib/openzeppelin-contracts/contracts/utils/cryptography/MerkleProof.sol";
+
 contract WalletA {
     address public signer;
-    uint64 public hdPathIndex;
+    bytes32 public immutable transactionRoot;
+    uint32 public hdPathIndex;
     uint256 public stipend;
-    error UnderFundedWallet();
-    error WrongNextSignerHDPath();
-    error NotAllowedSigner();
-    uint256 constant EPILOGUE_RESERVE = 1_510;
+
     event SignerIsChanged();
-    event TransactionIsSuccess(bool success);
-    constructor(address initialSigner, uint256 stipend_, uint64 hdPathIndex_) payable {
+
+    error UnderFundedWallet();
+    error NotAllowedSigner();
+    error FailedTx(address to);
+    error BadProof();
+
+    constructor(address signer_, bytes32 transactionRoot_, uint256 stipend_) payable {
         if (msg.value < stipend_) revert UnderFundedWallet();
-        signer = initialSigner;
-        hdPathIndex = hdPathIndex_;
+        signer = signer_;
+        transactionRoot = transactionRoot_;
         stipend = stipend_;
-        payable(initialSigner).transfer(stipend_);
+        payable(signer).transfer(stipend);
     }
-    function transact(address to, uint256 value, bytes calldata data, address nextSigner) external payable {
+
+    function transact(address to, uint256 value, bytes calldata data) external payable {
         if (msg.sender != signer) revert NotAllowedSigner();
-        if (nextSigner == signer) revert WrongNextSignerHDPath();
+        (bool ok, ) = to.call{value: value}(data);
+        if (!ok) revert FailedTx(to);
+    }
+
+    function lock(address nextSigner, bytes32[] calldata proof) external payable {
+        if (msg.sender != signer) revert NotAllowedSigner();
+        uint32 next = hdPathIndex + 1;
+        bytes32 leaf = keccak256(abi.encodePacked(keccak256(abi.encode(nextSigner)), next));
+        if (!MerkleProof.verify(proof, transactionRoot, leaf)) revert BadProof();
+
         signer = nextSigner;
-        emit SignerIsChanged();
-        hdPathIndex = uint64(block.number);
+        hdPathIndex = next;
+
         uint256 balance = address(this).balance;
         if (balance > 0) {
             if (balance >= stipend) {
@@ -36,33 +48,19 @@ contract WalletA {
                 payable(nextSigner).transfer(balance);
             }
         }
-        bool ok;
-        // Copy the cargo's bytes to memory rather than pointing assembly
-        // at calldata internals: data.offset in a dynamic-position calldata
-        // arg is ABI-tail-relative, and hand-computing that offset inside
-        // the parent frame is exactly the kind of arithmetic that silently
-        // shifts by a word. abi.decode/memory copy keeps the pointer math
-        // in the compiler's hands.
-        bytes memory payload = data;
-        assembly ("memory-safe") {
-            // Forward everything except the aftermath reserve. Guard the
-            // subtraction: if the frame somehow arrives here with less
-            // gas than the reserve (a gas-starved outer call), sub()
-            // would underflow and panic — a zero budget must be legal.
-            let g := gas()
-            let budget := 0
-            if gt(g, EPILOGUE_RESERVE) { budget := sub(g, EPILOGUE_RESERVE) }
-            ok := call(budget, to, value, add(payload, 32), mload(payload), 0, 0)
-        }
-        emit TransactionIsSuccess(ok);
+
+        emit SignerIsChanged();
     }
+
     function setStipend(uint256 newStipend) external {
         if (msg.sender != signer) revert NotAllowedSigner();
         stipend = newStipend;
     }
+
     function scrape(address to) external {
         if (msg.sender != signer) revert NotAllowedSigner();
         payable(to).transfer(address(this).balance);
     }
+
     receive() external payable {}
 }
