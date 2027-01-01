@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The sovereign-exit story on a live localnet.
 
-A registry-less SerialWallet — the sovereign wallet — exits: the crown-holder
-drains the whole balance to a destination, repeatable, with no registry line
-anywhere. The registered override (SuccessionWallet.scrape) keeps its atomic
-registry death; this proves the BASE exit that the override widens.
+A registry-less SerialWallet — the sovereign wallet — exits: the current
+signer drains the whole balance to a destination, repeatable, with no
+registry line anywhere. The registered override (SuccessionWallet.scrape)
+keeps its atomic registry death; this proves the BASE exit that the override
+widens.
 
 Mirrors the unit story (test/SerialWallet.t.sol, sovereign scrape tests).
 Redeployment is part of the test: a bare SerialWallet is deployed fresh on
@@ -18,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from actors import Actors, GENESIS_FUNDER
 from rig import Rig, rpc_from_argv
-from common import (STIPEND, calldata, expect_revert_with, transact,
-                    signer_of, index_of)
+from common import (STIPEND, calldata, expect_revert_with, transact, lock,
+                    signer_of, index_of, KeyTree)
 
 DEST = "0x000000000000000000000000000000000000dEaD"
 
@@ -31,40 +32,45 @@ def main():
     actors = Actors()
     rig = Rig(rpc=rpc_from_argv()).connect()
 
-    rig.step("Fund the founder from anvil genesis")
+    rig.step("Fund the founder and the key list from anvil genesis")
     rig.send(GENESIS_FUNDER, {"to": actors.king0.address, "value": 10**17})
+    for k in actors.kings()[1:]:
+        rig.send(GENESIS_FUNDER, {"to": k.address, "value": 10**16})
 
     rig.step("Deploy a bare SerialWallet (current bytecode, no registry)")
+    tree = KeyTree(actors.kings())
     wallet = rig.deploy_with_args(
         "src/SerialWallet.sol", "SerialWallet", actors.king0,
-        constructor_args=[actors.king0.address, str(STIPEND), str(rig.w3.eth.block_number)],
+        constructor_args=[actors.king0.address, "0x" + tree.root.hex(),
+                          str(STIPEND), str(rig.block_number())],
         value=STIPEND)
     rig.ok(f"sovereign wallet at {wallet}")
 
-    rig.step("Birth receipts: crown, index, stipend paid")
+    rig.step("Birth receipts: signer, index, stipend paid")
     crown = signer_of(rig, wallet)
     if crown != actors.king0.address.lower():
-        rig.fail(f"crown is {crown}, expected {actors.king0.address}")
+        rig.fail(f"signer is {crown}, expected {actors.king0.address}")
+    if index_of(rig, wallet) != "0":
+        rig.fail(f"index is {index_of(rig, wallet)}, expected 0")
     if rig.balance_of(actors.king0.address) < STIPEND:
         rig.fail("founder stipend missing")
-    rig.ok(f"crown={crown} index=0 founder paid")
+    rig.ok(f"signer={crown} index=0 founder paid")
 
     rig.step("Fund the wallet treasury")
     rig.send(GENESIS_FUNDER, {"to": wallet, "value": 4 * STIPEND})
     if rig.balance_of(wallet) != 4 * STIPEND:
         rig.fail("top-up did not land")
 
-    rig.step("Rotate the crown once (the seat becomes the rotation block)")
-    transact(rig, actors.king0, wallet, DEST, 0, None, actors.king1)
+    rig.step("Lock once: the new signer holds the exit door")
+    lock(rig, actors.king0, wallet, actors.king1, tree.proof(1))
     crown = signer_of(rig, wallet)
     if crown != actors.king1.address.lower():
-        rig.fail(f"crown did not pass to king1 ({crown})")
-    idx = int(index_of(rig, wallet))
-    if idx != rig.w3.eth.block_number:
-        rig.fail(f"hdPathIndex is {idx}, expected the rotation block {rig.w3.eth.block_number}")
-    rig.ok("rotation landed; the new crown holds the exit door")
+        rig.fail(f"signer did not pass to king1 ({crown})")
+    if index_of(rig, wallet) != "1":
+        rig.fail(f"index is {index_of(rig, wallet)}, expected 1")
+    rig.ok("lock landed; the new signer holds the exit door")
 
-    rig.step("THE STORY: sovereign scrape by the current crown")
+    rig.step("THE STORY: sovereign scrape by the current signer")
     bal_before = rig.balance_of(wallet)
     dest_before = rig.balance_of(DEST)
     rig.send(actors.king1, {"to": wallet,
@@ -83,7 +89,7 @@ def main():
         rig.fail(f"second scrape failed (wallet holds {rig.balance_of(wallet)})")
     rig.ok("second exit drained the new balance — repeatable, as designed")
 
-    rig.step("Foreign scrape rejected by the crown guard (NotAllowedSigner)")
+    rig.step("Foreign scrape rejected by the signer guard (NotAllowedSigner)")
     expect_revert_with(NOT_ALLOWED, rig.send, actors.stranger,
                        {"to": wallet, "data": calldata("scrape(address)", DEST)})
     rig.ok("reverted NotAllowedSigner as designed")

@@ -96,11 +96,17 @@ def main():
     rig.send(GENESIS_FUNDER, {"to": actors.king0.address, "value": 10**17})
 
     rig.step("Deploy a SuccessionWallet with the fixture schedule inscribed")
+    # the message-lane scenario needs a wallet that also satisfies the money
+    # half's constructor: a transactionRoot over a committed key list. Any
+    # well-formed list does; the actors' kings stand in for it.
+    from common import KeyTree
+    tree = KeyTree(actors.kings())
     wallet = rig.deploy_with_args(
         "src/SuccessionWallet.sol", "SuccessionWallet", actors.king0,
         constructor_args=[actors.king0.address, actors.king0.address, str(0),
-                          str(rig.w3.eth.block_number), str(origin),
-                          str(validity_window),
+                          "0x" + tree.root.hex(), str(0),
+                          str(rig.block_number()),
+                          str(origin), str(validity_window),
                           str(width), "0x" + root.hex(), str(max_ahead)],
         value=0)
     rig.ok(f"wallet at {wallet}")

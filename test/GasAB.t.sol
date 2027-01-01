@@ -1,21 +1,8 @@
-// Differential equivalence: the production SerialWallet against the
-// independent baseline copy (WalletA), driven through the same script
-// with asserted-equal outcomes. WalletA is a hand-maintained clone of the
-// rotation mechanics kept deliberately separate from src/: if the wallet's
-// succession behavior ever drifts, this test names it.
-//
-// History (why this file exists): it began as an A/B gas isolation of
-// ERC-1271 support, measured on an anvil fork of Sepolia. The verdict was
-// that 1271 adds ~0 per-tx (22-gas difference; +198,721 once at deployment),
-// and the 300k-limit out-of-gas of the era had nothing to do with 1271 —
-// the traced failing wrap showed the inner WETH.deposit succeeding while
-// the transaction died in the succession epilogue afterwards; the wrap
-// shape simply needs more than 300k end-to-end (~340k+). That 1271 surface
-// has since been removed from src entirely (it lives beside the wallet,
-// never inside it), which left the gas comparison comparing two identical
-// contracts — so the file now asserts what is actually true and checkable:
-// the two implementations behave identically.
+// Differential equivalence: the production SerialWallet against an
+// independent twin (WalletA) driven through the same script. If the
+// wallet's behaviour ever drifts from the twin, this test says so.
 pragma solidity ^0.8.24;
+
 import {Test} from "forge-std/Test.sol";
 import {WalletA} from "./WalletA1271Baseline.sol";
 import {SerialWallet} from "../src/SerialWallet.sol";
@@ -28,85 +15,118 @@ contract GasABTest is Test {
     address nextSigner = makeAddr("nextSigner");
     address thirdSigner = makeAddr("thirdSigner");
     uint256 constant STIPEND = 0.001 ether;
+    uint32 constant BLOCK_ORIGIN = 23100000;
+
+    // a small committed list: keys 0,1,2 and one filler
+    address[] keys;
+    bytes32 root;
+
+    function leafHash(address who, uint256 index) internal pure returns (bytes32) {
+        return keccak256(abi.encodePacked(keccak256(abi.encode(who)), uint32(index)));
+    }
+
+    function nodeHash(bytes32 x, bytes32 y) internal pure returns (bytes32) {
+        return x < y ? keccak256(abi.encodePacked(x, y)) : keccak256(abi.encodePacked(y, x));
+    }
+
+    function buildRoot() internal view returns (bytes32) {
+        bytes32 h0 = nodeHash(leafHash(keys[0], 0), leafHash(keys[1], 1));
+        bytes32 h1 = nodeHash(leafHash(keys[2], 2), leafHash(address(0xF1), 3));
+        return nodeHash(h0, h1);
+    }
+
+    function proofFor(uint256 index) internal view returns (bytes32[] memory p) {
+        bytes32 h0 = nodeHash(leafHash(keys[0], 0), leafHash(keys[1], 1));
+        bytes32 h1 = nodeHash(leafHash(keys[2], 2), leafHash(address(0xF1), 3));
+        p = new bytes32[](2);
+        if (index == 0) { p[0] = leafHash(keys[1], 1); p[1] = h1; }
+        else if (index == 1) { p[0] = leafHash(keys[0], 0); p[1] = h1; }
+        else if (index == 2) { p[0] = leafHash(address(0xF1), 3); p[1] = h0; }
+        else { p[0] = leafHash(keys[2], 2); p[1] = h0; }
+    }
 
     function setUp() public {
         vm.deal(address(this), 100 ether);
-        a = new WalletA{value: 1 ether}(currentSigner, STIPEND, 7);
-        b = new SerialWallet{value: 1 ether}(currentSigner, STIPEND, 7);
+        keys.push(currentSigner);
+        keys.push(nextSigner);
+        keys.push(thirdSigner);
+        keys.push(address(0xF1));
+        root = buildRoot();
+
+        a = new WalletA{value: 1 ether}(currentSigner, root, STIPEND);
+        b = new SerialWallet{value: 1 ether}(currentSigner, root, STIPEND, BLOCK_ORIGIN);
     }
 
-    function test_succession_outcomes_match_baseline() public {
-        // Drive both wallets through the identical two-succession script
-        // and assert every observable agrees: signer seat, rotation index,
-        // stipend delivery, treasury balance.
+    function test_transactions_matchBaseline() public {
         vm.deal(address(a), 0.1 ether);
         vm.deal(address(b), 0.1 ether);
 
-        vm.startPrank(currentSigner);
-        a.transact(address(0xdead), 0, "", nextSigner);
-        b.transact(address(0xdead), 0, "", nextSigner);
-        vm.stopPrank();
+        vm.prank(currentSigner);
+        a.transact(address(0xdead), 0.01 ether, "");
+        vm.prank(currentSigner);
+        b.transact(address(0xdead), 0.01 ether, "");
 
-        assertEq(a.signer(), b.signer(), "signer seats agree after rotation 1");
-        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree after rotation 1");
-        assertEq(nextSigner.balance / 2, STIPEND, "each wallet delivered the stipend");
-
-        vm.startPrank(nextSigner);
-        a.transact(address(0xdead), 0, "", thirdSigner);
-        b.transact(address(0xdead), 0, "", thirdSigner);
-        vm.stopPrank();
-
-        assertEq(a.signer(), b.signer(), "signer seats agree after rotation 2");
-        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree after rotation 2");
-        assertEq(thirdSigner.balance / 2, STIPEND, "second rotation stipends agree");
         assertEq(address(a).balance, address(b).balance, "treasuries agree");
+        assertEq(a.signer(), b.signer(), "signers agree");
+        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree");
     }
 
-    function test_authority_and_failure_paths_match_baseline() public {
-        // The negative paths must also agree: a foreign caller is refused
-        // by both, a self-succession is refused by both, and a failing
-        // external call reverts both with the signer seat unmoved.
+    function test_lock_outcomesMatchBaseline() public {
+        vm.deal(address(a), 0.1 ether);
+        vm.deal(address(b), 0.1 ether);
+
+        vm.prank(currentSigner);
+        a.lock(nextSigner, proofFor(1));
+        vm.prank(currentSigner);
+        b.lock(nextSigner, proofFor(1));
+
+        assertEq(a.signer(), b.signer(), "signer seats agree after lock");
+        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree after lock");
+        assertEq(nextSigner.balance / 2, STIPEND, "each wallet delivered the stipend");
+
+        vm.prank(nextSigner);
+        a.lock(thirdSigner, proofFor(2));
+        vm.prank(nextSigner);
+        b.lock(thirdSigner, proofFor(2));
+
+        assertEq(a.signer(), b.signer(), "signer seats agree after lock 2");
+        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree after lock 2");
+    }
+
+    function test_authority_and_failure_paths_matchBaseline() public {
         vm.prank(thirdSigner);
         (bool okA, ) = address(a).call(
-            abi.encodeWithSelector(WalletA.transact.selector,
-                address(0xdead), 0, "", nextSigner));
+            abi.encodeWithSelector(WalletA.transact.selector, address(0xdead), 0, ""));
         assertFalse(okA, "baseline refuses a foreign caller");
         (bool okB, ) = address(b).call(
-            abi.encodeWithSelector(SerialWallet.transact.selector,
-                address(0xdead), 0, "", nextSigner));
+            abi.encodeWithSelector(SerialWallet.transact.selector, address(0xdead), 0, ""));
         assertFalse(okB, "production refuses a foreign caller");
 
+        // a bad proof is refused by both
         vm.startPrank(currentSigner);
         (okA, ) = address(a).call(
-            abi.encodeWithSelector(WalletA.transact.selector,
-                address(0xdead), 0, "", currentSigner));
+            abi.encodeWithSelector(WalletA.lock.selector, thirdSigner, proofFor(2)));
         (okB, ) = address(b).call(
-            abi.encodeWithSelector(SerialWallet.transact.selector,
-                address(0xdead), 0, "", currentSigner));
+            abi.encodeWithSelector(SerialWallet.lock.selector, thirdSigner, proofFor(2)));
         vm.stopPrank();
-        assertFalse(okA && okB, "both refuse self-succession");
+        assertFalse(okA, "baseline refuses the wrong seat");
+        assertFalse(okB, "production refuses the wrong seat");
         assertEq(a.hdPathIndex(), b.hdPathIndex(), "neither advanced on refusal");
 
-        // failing external call: both SUCCEED at the outer level
-        // (rotation-first), both announce TransactionIsSuccess(false), both land
-        // on the same seat.
+        // a failing cargo reverts both, seat unmoved
         Recipient bomb = new Recipient();
         vm.deal(address(a), 0.01 ether);
         vm.deal(address(b), 0.01 ether);
         vm.startPrank(currentSigner);
         (okA, ) = address(a).call(
-            abi.encodeWithSelector(WalletA.transact.selector,
-                address(bomb), 0.005 ether,
-                abi.encodeWithSelector(Recipient.boom.selector), nextSigner));
+            abi.encodeWithSelector(WalletA.transact.selector, address(bomb), 0.005 ether,
+                abi.encodeWithSelector(Recipient.boom.selector)));
         (okB, ) = address(b).call(
-            abi.encodeWithSelector(SerialWallet.transact.selector,
-                address(bomb), 0.005 ether,
-                abi.encodeWithSelector(Recipient.boom.selector), nextSigner));
+            abi.encodeWithSelector(SerialWallet.transact.selector, address(bomb), 0.005 ether,
+                abi.encodeWithSelector(Recipient.boom.selector)));
         vm.stopPrank();
-        assertTrue(okA, "baseline rotation survives a failed spend");
-        assertTrue(okB, "production rotation survives a failed spend");
+        assertFalse(okA, "baseline reverts on a failed cargo");
+        assertFalse(okB, "production reverts on a failed cargo");
         assertEq(a.signer(), b.signer(), "seats agree after the failed spend");
-        assertEq(a.hdPathIndex(), b.hdPathIndex(), "indices agree after the failed spend");
-        assertEq(nextSigner.balance / 2, STIPEND, "stipends agree: paid before the cargo");
     }
 }

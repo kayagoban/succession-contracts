@@ -7,9 +7,10 @@ accounts); a fresh anvil resets nothing here because the derivation is
 deterministic and the accounts are only ever used on the local chain.
 
 Paths mirror the contract's own design vocabulary:
-  kings  — the signer sequence hdPathIndex walks: m/44'/60'/235711'/0/<n>
+  kings  — the signer sequence the committed key list holds:
+           m/44'/60'/235711'/0/<n> (the list order is the index in the root)
   workers — logistics keys (courier, stranger), OUTSIDE the signer namespace
-            so no rotation can ever land on one: m/44'/1'/235711'/0/<n>
+            so no lock can ever land on one: m/44'/1'/235711'/0/<n>
 
 The funding root is anvil's first default account (genesis account 0), or
 any of the default anvil accounts when more gas is needed.
@@ -47,8 +48,15 @@ class Actors:
         self.king1 = king(1)
         self.king2 = king(2)
         self.king3 = king(3)
+        # the committed list runs deeper than the named kings so the
+        # ceremony can walk past position 3 without re-deploying.
+        self.reserve = [king(n) for n in range(4, 8)]
         self.courier = worker(0)
         self.stranger = worker(1)
+
+    def kings(self):
+        """The ordered key list wallets commit to (index = list position)."""
+        return [self.king0, self.king1, self.king2, self.king3] + self.reserve
 
     def all(self):
         return [self.courier, self.king0, self.king1, self.king2,

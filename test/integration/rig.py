@@ -162,6 +162,9 @@ class Rig:
     def balance_of(self, addr):
         return self.w3.eth.get_balance(addr)
 
+    def block_number(self):
+        return self.w3.eth.block_number
+
     def mine_to(self, height: int):
         """Mine empty blocks until block.number == height (anvil only)."""
         cur = self.w3.eth.block_number
